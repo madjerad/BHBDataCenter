@@ -1,0 +1,337 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { getDb } from "./mongo";
+import { splitSourceName } from "./format";
+import type {
+  BlocPoint, DmaPoint, EffectifData, GkStat, HomeData, JoueurDetail, KpiRow, MatchDetail, MatchRow,
+  PlayerMatchRow, PlayerStat, Scope, ScorePoint,
+} from "./types";
+import { TYPE_LABELS } from "./format";
+
+const n = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const mean = (a: (number | null)[]): number | null => {
+  const x = a.filter((v): v is number => v != null);
+  return x.length ? x.reduce((s, v) => s + v, 0) / x.length : null;
+};
+const sum = (a: (number | null | undefined)[]) => a.reduce<number>((s, v) => s + (v ?? 0), 0);
+const SCOPES: Scope[] = ["all", "dom", "ext"];
+const inScope = (scope: Scope, lieu: string) =>
+  scope === "all" || (scope === "dom" ? lieu === "Domicile" : lieu === "Extérieur");
+const isoDate = (m: any): string => m.date_iso ?? (m.date instanceof Date ? m.date.toISOString().slice(0, 10) : "");
+
+function toMatchRow(m: any): MatchRow {
+  return {
+    id: String(m._id), saison: m.saison, journee: m.journee_num, adversaire: m.adversaire, lieu: m.lieu,
+    dateIso: isoDate(m), importe: m.statut_import === "importe",
+    scoreBhb: n(m.score_bhb), scoreAdv: n(m.score_adv), resultat: m.resultat ?? null,
+  };
+}
+
+/* ------------------------------------------------------------------ saisons / matchs */
+export async function getSaisonContext(param?: string) {
+  const db = await getDb();
+  const saisons = ((await db.collection("matchs").distinct("saison")) as string[]).sort().reverse();
+  let saison: string | undefined = param && saisons.includes(param) ? param : undefined;
+  if (!saison) {
+    for (const s of saisons) {
+      if ((await db.collection("matchs").countDocuments({ saison: s, statut_import: "importe" })) > 0) { saison = s; break; }
+    }
+    saison ??= saisons[0];
+  }
+  return { saison: saison ?? null, saisons };
+}
+
+export async function getMatchs(saison: string): Promise<MatchRow[]> {
+  const db = await getDb();
+  const docs = await db.collection("matchs").find({ saison }).sort({ journee_num: 1 }).toArray();
+  return docs.map(toMatchRow);
+}
+
+/* ------------------------------------------------------------------ courbes */
+function perMinute(rows: any[], field: string): (number | null)[] {
+  const out: (number | null)[] = Array(61).fill(null);
+  const sorted = rows.slice().sort((a, b) => a.possession_id - b.possession_id);
+  let last: number | null = null;
+  let i = 0;
+  for (let m = 1; m <= 60; m++) {
+    while (i < sorted.length && Math.min(60, sorted[i].minute ?? 0) <= m) {
+      const v = n(sorted[i][field]);
+      if (v != null) last = v;
+      i++;
+    }
+    out[m] = last;
+  }
+  return out;
+}
+function scoreCurve(rows: any[]): ScorePoint[] {
+  const sorted = rows.slice().sort((a, b) => a.possession_id - b.possession_id);
+  const out: ScorePoint[] = [{ minute: 0, bhb: 0, adv: 0, ecart: 0 }];
+  let b = 0, a = 0, i = 0;
+  for (let m = 1; m <= 60; m++) {
+    while (i < sorted.length && Math.min(60, sorted[i].minute ?? 0) <= m) {
+      b = n(sorted[i].score_bhb) ?? b; a = n(sorted[i].score_adv) ?? a; i++;
+    }
+    out.push({ minute: m, bhb: b, adv: a, ecart: b - a });
+  }
+  return out;
+}
+function dmaCurve(possByMatch: Map<string, any[]>, ids: string[]): DmaPoint[] {
+  const per = ids.map((id) => {
+    const rows = possByMatch.get(id) ?? [];
+    return { b: perMinute(rows, "dma_bhb"), a: perMinute(rows, "dma_adv") };
+  });
+  const out: DmaPoint[] = [];
+  for (let m = 1; m <= 60; m++) {
+    out.push({ minute: m, bhb: mean(per.map((p) => p.b[m])), adv: mean(per.map((p) => p.a[m])) });
+  }
+  return out;
+}
+function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const r of rows) { const k = key(r); (m.get(k) ?? m.set(k, []).get(k)!).push(r); }
+  return m;
+}
+
+/* ------------------------------------------------------------------ accueil */
+const ind = (s: any, code: string) => n(s?.indicateurs?.[code]?.total);
+const KPI_DEFS: { key: string; label: string; hint: string; format: "num" | "pct"; get: (s: any) => number | null }[] = [
+  { key: "buts_pour", label: "Buts Pour", hint: "Buts marqués par match", format: "num", get: (s) => ind(s, "buts_marques") },
+  { key: "buts_contre", label: "Buts Contre", hint: "Buts encaissés par match", format: "num", get: (s) => ind(s, "buts_contre") },
+  { key: "nb_poss", label: "Nb Possessions", hint: "Possessions totales du match (BHB + adversaire)", format: "num", get: (s) => ind(s, "nb_possessions") },
+  { key: "rythme", label: "Rythme", hint: "Possessions par minute", format: "num", get: (s) => ind(s, "rythme_possessions_par_min") },
+  { key: "ratio_but_poss", label: "Ratio But / Possession", hint: "Buts marqués ÷ possessions BHB", format: "pct", get: (s) => ind(s, "ratio_buts_possession_pct") },
+  { key: "eff_def", label: "Eff Défensive", hint: "Possessions adverses sans but encaissé ÷ possessions adverses", format: "pct", get: (s) => ind(s, "efficacite_defensive_pct") },
+  { key: "eff_tir", label: "Eff Tir", hint: "Buts ÷ tirs (7 m inclus)", format: "pct", get: (s) => ind(s, "efficacite_tir_pct") },
+  { key: "dechet", label: "Déchet technique", hint: "Pertes de balle BHB (possessions Tireur = 0) par match", format: "num", get: (s) => ind(s, "dechet_technique") },
+  { key: "ratio_perte", label: "Ratio Perte de Balle / Possession", hint: "Pertes de balle ÷ possessions BHB", format: "pct", get: (s) => ind(s, "ratio_perte_possession_pct") },
+  { key: "nb_65", label: "Nb 6 Vs 5", hint: "Possessions jouées en supériorité numérique (7 contre 6)", format: "num", get: (s) => ind(s, "possessions_6v5") },
+  { key: "buts_65", label: "But sur 6 Vs 5", hint: "Buts marqués en supériorité numérique", format: "num", get: (s) => ind(s, "buts_6v5") },
+  { key: "eff_65", label: "Efficacité 6 vs 5", hint: "Buts ÷ possessions en supériorité (matchs sans supériorité exclus de la moyenne)", format: "pct", get: (s) => ind(s, "efficacite_6v5_pct") },
+  { key: "discipline", label: "Discipline", hint: "Exclusions de 2 minutes subies par match", format: "num", get: (s) => n(s?.totaux?.effectif?.exclusions_2min) ?? ind(s, "nb_inf") },
+];
+
+export async function getHomeData(saison: string): Promise<HomeData> {
+  const db = await getDb();
+  const matchs = await db.collection("matchs").find({ saison, statut_import: "importe" }).sort({ journee_num: 1 }).toArray();
+  const lieu = new Map(matchs.map((m) => [String(m._id), String(m.lieu)]));
+  const ids = [...lieu.keys()];
+  const empty = { all: [], dom: [], ext: [] };
+  const [synth, blocs, poss] = ids.length
+    ? await Promise.all([
+        db.collection("synthese_match").find({ match_id: { $in: ids } }).toArray(),
+        db.collection("blocs_temps").find({ match_id: { $in: ids } }).sort({ ordre: 1 }).toArray(),
+        db.collection("possessions")
+          .find({ match_id: { $in: ids } }, { projection: { match_id: 1, possession_id: 1, minute: 1, dma_bhb: 1, dma_adv: 1 } })
+          .toArray(),
+      ])
+    : [[], [], []];
+
+  const nbMatchs = Object.fromEntries(
+    SCOPES.map((s) => [s, ids.filter((id) => inScope(s, lieu.get(id)!)).length])
+  ) as Record<Scope, number>;
+
+  const kpis: KpiRow[] = KPI_DEFS.map((k) => {
+    const r: any = { key: k.key, label: k.label, hint: k.hint, format: k.format };
+    for (const s of SCOPES) r[s] = mean(synth.filter((d) => inScope(s, lieu.get(d.match_id) ?? "")).map(k.get));
+    return r as KpiRow;
+  });
+
+  const blocsOut: Record<Scope, BlocPoint[]> = { ...empty } as any;
+  for (const s of SCOPES) {
+    const rows = blocs.filter((b) => inScope(s, lieu.get(b.match_id) ?? ""));
+    const byOrdre = groupBy(rows, (b) => String(b.ordre));
+    blocsOut[s] = [...byOrdre.entries()]
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([, g]) => {
+        const pour = g.map((b) => n(b.buts_bhb)), contre = g.map((b) => n(b.buts_adv));
+        const pm = mean(pour) ?? 0, cm = mean(contre) ?? 0, pc = sum(pour), cc = sum(contre);
+        return { bloc: String(g[0].bloc), pourMoy: pm, contreMoy: cm, ecartMoy: pm - cm, pourCum: pc, contreCum: cc, ecartCum: pc - cc };
+      });
+  }
+
+  const possBy = groupBy(poss, (p) => String(p.match_id));
+  const dma: Record<Scope, DmaPoint[]> = { ...empty } as any;
+  for (const s of SCOPES) dma[s] = ids.length ? dmaCurve(possBy, ids.filter((id) => inScope(s, lieu.get(id)!))) : [];
+
+  return {
+    saison, nbMatchs, kpis, blocs: blocsOut, dma,
+    bilan: {
+      v: matchs.filter((m) => m.resultat === "V").length,
+      n: matchs.filter((m) => m.resultat === "N").length,
+      d: matchs.filter((m) => m.resultat === "D").length,
+      pour: sum(matchs.map((m) => n(m.score_bhb))),
+      contre: sum(matchs.map((m) => n(m.score_adv))),
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ joueurs / effectif */
+const zeroPlayer = (key: string, o: Partial<PlayerStat>): PlayerStat => ({
+  key, numero: null, nom: key, prenom: "", poste: "", isGK: false, matchs: 0, minutes: 0,
+  buts: 0, tirs: 0, buts7: 0, tirs7: 0, pertes: 0, exclusions: 0, arrets: 0, tirsSubisFeuille: 0, ...o,
+});
+
+async function buildPlayers(saison: string) {
+  const db = await getDb();
+  const [effs, joueurs, bilan] = await Promise.all([
+    db.collection("effectifs").find({ saison }).toArray(),
+    db.collection("joueurs").find({}).toArray(),
+    db.collection("bilan_effectif").find({ saison }).toArray(),
+  ]);
+  const jmap = new Map(joueurs.map((j) => [String(j._id), j]));
+  const players = new Map<string, PlayerStat>();
+  for (const e of effs) {
+    const j = jmap.get(String(e.joueur_id));
+    players.set(String(e.joueur_id), zeroPlayer(String(e.joueur_id), {
+      numero: n(e.numero), nom: String(j?.nom ?? e.joueur_id).toUpperCase(), prenom: String(j?.prenom ?? ""),
+      poste: String(e.poste ?? ""), isGK: e.poste === "GB",
+    }));
+  }
+  for (const b of bilan) {
+    const key = b.joueur_id ? String(b.joueur_id) : `num-${b.numero}`;
+    let p = players.get(key);
+    if (!p) {
+      const { nom, prenom } = splitSourceName(String(b.nom_prenom_source ?? key));
+      p = zeroPlayer(key, { numero: n(b.numero), nom, prenom, poste: String(b.poste_source ?? "") });
+      players.set(key, p);
+    }
+    if (b.arrets_gb != null) p.isGK = true;
+    if ((n(b.temps_jeu_min) ?? 0) > 0) p.matchs += 1;
+    p.minutes += n(b.temps_jeu_min) ?? 0;
+    p.buts += n(b.buts) ?? 0; p.tirs += n(b.tirs) ?? 0;
+    p.buts7 += n(b.buts_7m) ?? 0; p.tirs7 += n(b.tirs_7m) ?? 0;
+    p.pertes += n(b.pertes_balle) ?? 0; p.exclusions += n(b.exclusions_2min) ?? 0;
+    p.arrets += n(b.arrets_gb) ?? 0; p.tirsSubisFeuille += n(b.tirs_subis_gb) ?? 0;
+  }
+  return { players, bilan, db };
+}
+
+/** Arrêts / buts encaissés / possessions adverses par gardien et par type d'attaque (depuis les logs). */
+async function computeGk(db: Awaited<ReturnType<typeof getDb>>, saison: string, gkKeys: Set<string>): Promise<GkStat[]> {
+  const out = new Map<string, GkStat>([...gkKeys].map((k) => [k, { key: k, byType: {} }]));
+  const add = (k: string, type: string, f: "arrets" | "buts" | "possAdv") => {
+    const g = out.get(k)!;
+    for (const t of [type, "TOTAL"]) (g.byType[t] ??= { arrets: 0, buts: 0, possAdv: 0 })[f] += 1;
+  };
+  const poss = await db.collection("possessions")
+    .find({ saison, equipe: "ADV" }, { projection: { type_attaque_code: 1, issue: 1, arret_gardien_numero: 1, arret_gardien_joueur_id: 1, joueurs_terrain: 1 } })
+    .toArray();
+  for (const p of poss) {
+    const type = String(p.type_attaque_code ?? "AUTRE");
+    const onCourt = new Set<string>(
+      (p.joueurs_terrain ?? []).map((j: any) => (j.joueur_id ? String(j.joueur_id) : `num-${j.numero}`)).filter((k: string) => gkKeys.has(k))
+    );
+    for (const k of onCourt) { add(k, type, "possAdv"); if (p.issue === 1) add(k, type, "buts"); }
+    if (p.arret_gardien_numero) {
+      const s = p.arret_gardien_joueur_id ? String(p.arret_gardien_joueur_id) : `num-${p.arret_gardien_numero}`;
+      if (gkKeys.has(s)) add(s, type, "arrets");
+    }
+  }
+  return [...out.values()];
+}
+
+const sortPlayers = (a: PlayerStat, b: PlayerStat) => (a.numero ?? 999) - (b.numero ?? 999);
+
+export async function getEffectifData(saison: string): Promise<EffectifData> {
+  const { players, db } = await buildPlayers(saison);
+  const all = [...players.values()].sort(sortPlayers);
+  const gkKeys = new Set(all.filter((p) => p.isGK && p.matchs > 0).map((p) => p.key));
+  const gks = gkKeys.size ? await computeGk(db, saison, gkKeys) : [];
+  const nbMatchs = await db.collection("matchs").countDocuments({ saison, statut_import: "importe" });
+  return { saison, players: all, gks, nbMatchs };
+}
+
+export async function getJoueurs(saison: string): Promise<PlayerStat[]> {
+  const { players } = await buildPlayers(saison);
+  return [...players.values()].sort(sortPlayers);
+}
+
+export async function getJoueurDetail(saison: string, key: string): Promise<JoueurDetail | null> {
+  const { players, bilan, db } = await buildPlayers(saison);
+  const player = players.get(key);
+  if (!player) return null;
+  const rows = bilan.filter((b) => (b.joueur_id ? String(b.joueur_id) : `num-${b.numero}`) === key);
+  const mdocs = await db.collection("matchs").find({ saison }).toArray();
+  const mmap = new Map(mdocs.map((m) => [String(m._id), toMatchRow(m)]));
+  const matchs: PlayerMatchRow[] = rows
+    .map((b) => {
+      const m = mmap.get(String(b.match_id));
+      return {
+        matchId: String(b.match_id), journee: m?.journee ?? b.journee_num, adversaire: m?.adversaire ?? "", lieu: (m?.lieu ?? "Domicile") as any,
+        dateIso: m?.dateIso ?? "", minutes: n(b.temps_jeu_min), buts: n(b.buts), tirs: n(b.tirs), buts7: n(b.buts_7m), tirs7: n(b.tirs_7m),
+        pertes: n(b.pertes_balle), exclusions: n(b.exclusions_2min), arrets: n(b.arrets_gb), tirsSubis: n(b.tirs_subis_gb),
+      };
+    })
+    .sort((a, b) => a.journee - b.journee);
+  const gk = player.isGK && player.matchs > 0 ? (await computeGk(db, saison, new Set([key])))[0] ?? null : null;
+  return { saison, player, gk, matchs };
+}
+
+/* ------------------------------------------------------------------ détail d'un match */
+export async function getMatchDetail(id: string): Promise<MatchDetail | null> {
+  const db = await getDb();
+  const m = await db.collection("matchs").findOne({ _id: id as any });
+  if (!m) return null;
+  const q = { match_id: id };
+  const [synth, types, blocs, periodes, series, bilan, poss, joueurs] = await Promise.all([
+    db.collection("synthese_match").findOne({ _id: id as any }),
+    db.collection("types_attaque").find(q).toArray(),
+    db.collection("blocs_temps").find(q).sort({ ordre: 1 }).toArray(),
+    db.collection("periodes_numeriques").find(q).toArray(),
+    db.collection("series").find(q).toArray(),
+    db.collection("bilan_effectif").find(q).toArray(),
+    db.collection("possessions").find(q, { projection: { possession_id: 1, minute: 1, score_bhb: 1, score_adv: 1, dma_bhb: 1, dma_adv: 1 } }).toArray(),
+    db.collection("joueurs").find({}).toArray(),
+  ]);
+  const jmap = new Map(joueurs.map((j) => [String(j._id), j]));
+  const order = ["JEU_RAPIDE", "JEU_PLACE", "SANS_OPPOSITION", "SEPT_METRES"];
+  const brvDoc: any = synth?.brv ?? null;
+
+  return {
+    match: toMatchRow(m),
+    libelleSource: synth?.libelle_source ?? null,
+    referenceSaison: synth?.reference_saison ?? null,
+    scoreMt: { mt1: synth?.score_final?.mt1 ?? null, mt2: synth?.score_final?.mt2 ?? null },
+    indicateurs: Object.entries((synth?.indicateurs ?? {}) as Record<string, any>).map(([code, v]) => ({
+      code, libelle: String(v.libelle ?? code), mt1: v.mt1 ?? null, mt2: v.mt2 ?? null, total: v.total ?? null, ref: v.moy_saison_ref ?? null,
+    })),
+    types: types
+      .sort((a, b) => order.indexOf(a.type_attaque_code) - order.indexOf(b.type_attaque_code))
+      .map((t) => ({
+        code: t.type_attaque_code, label: TYPE_LABELS[t.type_attaque_code] ?? String(t.type_attaque ?? t.type_attaque_code),
+        bhbButs: n(t.bhb_buts), bhbPoss: n(t.bhb_possessions), bhbEff: n(t.bhb_efficacite_pct), bhbDechets: n(t.bhb_dechets),
+        bhbTauxDechets: n(t.bhb_taux_dechets_pct), advButs: n(t.adv_buts_encaisses), advPoss: n(t.adv_possessions), advEff: n(t.adv_efficacite_pct),
+      })),
+    typesTotal: synth?.totaux?.types_attaque ?? null,
+    blocs: blocs.map((b) => ({ bloc: String(b.bloc), pour: n(b.buts_bhb), contre: n(b.buts_adv), ecart: n(b.differentiel) })),
+    periodes: periodes
+      .map((p) => ({
+        type: p.type, numero: p.numero_periode, possDebut: n(p.possession_debut), butsBhb: n(p.buts_bhb), butsAdv: n(p.buts_adv),
+        diff: n(p.differentiel), possBhb: n(p.possessions_bhb), possAdv: n(p.possessions_adv),
+      }))
+      .sort((a, b) => (a.type === b.type ? a.numero - b.numero : a.type === "SUP" ? -1 : 1)),
+    series: series
+      .map((s) => ({ categorie: s.categorie, longueur: s.longueur, libelle: String(s.libelle ?? ""), nombre: n(s.nombre_series), partPct: n(s.part_pct) }))
+      .sort((a, b) => (a.categorie === b.categorie ? a.longueur - b.longueur : a.categorie === "OFFENSIVE" ? -1 : 1)),
+    brv: brvDoc
+      ? {
+          recuperations: n(brvDoc.recuperations_defensives_adv), brv: n(brvDoc.brv?.valeur), tauxValorisation: n(brvDoc.brv?.taux_valorisation_pct),
+          butsMarques: n(brvDoc.buts_marques_bhb), partNum: n(brvDoc.part_buts_brv?.numerateur), partDen: n(brvDoc.part_buts_brv?.denominateur),
+          partPct: n(brvDoc.part_buts_brv?.pct),
+        }
+      : null,
+    effectif: bilan
+      .map((b) => {
+        const j = b.joueur_id ? jmap.get(String(b.joueur_id)) : null;
+        const sn = splitSourceName(String(b.nom_prenom_source ?? ""));
+        return {
+          numero: b.numero, joueurKey: b.joueur_id ? String(b.joueur_id) : `num-${b.numero}`,
+          nom: j ? `${j.prenom} ${String(j.nom).toUpperCase()}` : `${sn.prenom} ${sn.nom}`.trim(), poste: b.poste_source ?? null,
+          minutes: n(b.temps_jeu_min), buts: n(b.buts), tirs: n(b.tirs), eff: n(b.efficacite_tir_pct), buts7: n(b.buts_7m), tirs7: n(b.tirs_7m),
+          pertes: n(b.pertes_balle), arrets: n(b.arrets_gb), tirsSubis: n(b.tirs_subis_gb), arretsPct: n(b.arrets_gb_pct), exclusions: n(b.exclusions_2min),
+        };
+      })
+      .sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0)),
+    score: scoreCurve(poss),
+    dma: dmaCurve(new Map([[id, poss]]), [id]),
+  };
+}

@@ -1,0 +1,4 @@
+Déposez ici les photos des joueurs, nommées d'après le numéro de maillot de la saison :
+  3.jpg  (Théo Naudin)   24.jpg   97.jpg ...
+Formats essayés dans l'ordre : .jpg puis .png. Idéal : portrait 4:4,4, environ 600 x 660 px.
+Sans fichier, l'image par défaut (default.svg) est affichée.
