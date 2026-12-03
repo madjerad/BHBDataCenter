@@ -8,23 +8,28 @@ import { C, SERIES_COLORS, axisProps, tooltipStyle } from "./chart-utils";
 import { Card } from "./ui";
 import Seg from "./Seg";
 
+type Mode = "cum" | "moy";
+const MODE_OPTS: { value: Mode; label: string }[] = [{ value: "cum", label: "Cumul" }, { value: "moy", label: "Moyenne / match" }];
+const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
+const AVG_NOTE = " Moyenne par match joué : total ÷ nombre de matchs joués.";
+
 const pname = (p: PlayerStat) => `${p.numero != null ? `#${p.numero} ` : ""}${p.prenom} ${p.nom}`.trim();
 
 type HRow = { name: string; label: string; [k: string]: string | number };
 const END = "__end";
-function HTip({ active, payload, label, unit }: any) {
+function HTip({ active, payload, label, unit, decimals }: any) {
   if (!active || !payload?.length) return null;
   const items = payload.filter((p: any) => p.dataKey !== END);
   return (
     <div style={{ ...tooltipStyle.contentStyle, background: "#fff", padding: "10px 12px" }}>
       <div style={tooltipStyle.labelStyle}>{label}</div>
       {items.map((p: any) => (
-        <div key={p.dataKey} style={{ color: p.color }}>{p.name} : {fmtNum(p.value, 0)}{unit ?? ""}</div>
+        <div key={p.dataKey} style={{ color: p.color }}>{p.name} : {fmtNum(p.value, decimals ?? 0)}{unit ?? ""}</div>
       ))}
     </div>
   );
 }
-function HBars({ rows, series, unit }: { rows: HRow[]; series: { key: string; name: string; color: string }[]; unit?: string }) {
+function HBars({ rows, series, unit, decimals = 0 }: { rows: HRow[]; series: { key: string; name: string; color: string }[]; unit?: string; decimals?: number }) {
   if (!rows.length) return <p className="muted">Aucune donnée.</p>;
   const last = series.length - 1;
   const max = Math.max(1, ...rows.map((r) => series.reduce((s, x) => s + (Number(r[x.key]) || 0), 0)));
@@ -36,9 +41,9 @@ function HBars({ rows, series, unit }: { rows: HRow[]; series: { key: string; na
           <ResponsiveContainer>
             <BarChart layout="vertical" data={data} margin={{ top: 2, right: 135, left: 4, bottom: 2 }} barCategoryGap="24%">
               <CartesianGrid stroke={C.grid} horizontal={false} />
-              <XAxis type="number" {...axisProps} allowDecimals={false} />
+              <XAxis type="number" {...axisProps} allowDecimals={decimals > 0} tickFormatter={(v: number) => fmtNum(v, decimals > 0 ? 1 : 0)} />
               <YAxis type="category" dataKey="name" width={200} {...axisProps} tick={{ fill: "#0f1b2d", fontSize: 13 }} interval={0} />
-              <Tooltip cursor={{ fill: "rgba(47,107,196,.06)" }} content={(<HTip unit={unit} />) as any} />
+              <Tooltip cursor={{ fill: "rgba(47,107,196,.06)" }} content={(<HTip unit={unit} decimals={decimals} />) as any} />
               {series.map((s, i) => (
                 <Bar key={s.key} dataKey={s.key} name={s.name} stackId="a" fill={s.color} radius={i === last ? [0, 6, 6, 0] : 0} />
               ))}
@@ -68,15 +73,27 @@ function HBars({ rows, series, unit }: { rows: HRow[]; series: { key: string; na
 export default function EffectifCharts({ players, gks, nbMatchs }: { players: PlayerStat[]; gks: GkStat[]; nbMatchs: number }) {
   const [tirMode, setTirMode] = useState<"all" | "no7" | "only7">("all");
   const [gkBase, setGkBase] = useState<"tirs" | "poss">("tirs");
+  const [modeMin, setModeMin] = useState<Mode>("cum");
+  const [modeButs, setModeButs] = useState<Mode>("cum");
+  const [modePertes, setModePertes] = useState<Mode>("cum");
+  const [modeDisc, setModeDisc] = useState<Mode>("cum");
+  const [modeArr, setModeArr] = useState<Mode>("cum");
 
   const played = players.filter((p) => p.minutes > 0 || p.matchs > 0);
   const field = played.filter((p) => !p.isGK);
 
-  const minutes = [...played].sort((a, b) => b.minutes - a.minutes)
-    .map((p) => ({ name: pname(p), label: `${fmtNum(p.minutes, 0)} min · ${p.matchs} match${p.matchs > 1 ? "s" : ""}`, minutes: p.minutes }));
+  const minutes = modeMin === "cum"
+    ? [...played].sort((a, b) => b.minutes - a.minutes)
+        .map((p) => ({ name: pname(p), label: `${fmtNum(p.minutes, 0)} min · ${plural(p.matchs, "match")}`, minutes: p.minutes }))
+    : played.filter((p) => p.matchs > 0).map((p) => ({ p, v: p.minutes / p.matchs })).sort((a, b) => b.v - a.v)
+        .map(({ p, v }) => ({ name: pname(p), label: `${fmtNum(v, 1)} min / match · ${plural(p.matchs, "match")}`, minutes: v }));
 
-  const buts = field.filter((p) => p.buts > 0).sort((a, b) => b.buts - a.buts || b.buts7 - a.buts7)
-    .map((p) => ({ name: pname(p), label: p.buts7 ? `${p.buts} (dont ${p.buts7} à 7 m)` : `${p.buts}`, jeu: p.buts - p.buts7, sept: p.buts7 }));
+  const buts = modeButs === "cum"
+    ? field.filter((p) => p.buts > 0).sort((a, b) => b.buts - a.buts || b.buts7 - a.buts7)
+        .map((p) => ({ name: pname(p), label: p.buts7 ? `${p.buts} (dont ${p.buts7} à 7 m)` : `${p.buts}`, jeu: p.buts - p.buts7, sept: p.buts7 }))
+    : field.filter((p) => p.buts > 0).map((p) => { const d = Math.max(1, p.matchs); return { p, tot: p.buts / d, sept: p.buts7 / d }; })
+        .sort((a, b) => b.tot - a.tot)
+        .map(({ p, tot, sept }) => ({ name: pname(p), label: sept > 0 ? `${fmtNum(tot, 1)} (dont ${fmtNum(sept, 1)} à 7 m)` : `${fmtNum(tot, 1)}`, jeu: tot - sept, sept }));
 
   const effRows = field
     .map((p) => {
@@ -88,16 +105,25 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
     .sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0) || b.t - a.t)
     .map((r) => ({ name: pname(r.p), label: `${fmtNum(r.pct, 0)} %  (${r.b}/${r.t})`, pct: r.pct ?? 0 }));
 
-  const pertes = field.filter((p) => p.matchs > 0).sort((a, b) => b.pertes - a.pertes)
-    .map((p) => ({ name: pname(p), label: `${p.pertes}`, pertes: p.pertes }));
+  const pertes = modePertes === "cum"
+    ? field.filter((p) => p.matchs > 0).sort((a, b) => b.pertes - a.pertes)
+        .map((p) => ({ name: pname(p), label: `${p.pertes}`, pertes: p.pertes }))
+    : field.filter((p) => p.matchs > 0).map((p) => ({ p, v: p.pertes / p.matchs })).sort((a, b) => b.v - a.v)
+        .map(({ p, v }) => ({ name: pname(p), label: `${fmtNum(v, 1)} · ${plural(p.matchs, "match")}`, pertes: v }));
 
-  const discipline = players.filter((p) => p.matchs > 0 || p.minutes > 0 || p.exclusions > 0).sort((a, b) => b.exclusions - a.exclusions)
-    .map((p) => ({ name: pname(p), label: `${p.exclusions}`, exclusions: p.exclusions }));
+  const discipline = modeDisc === "cum"
+    ? players.filter((p) => p.matchs > 0 || p.minutes > 0 || p.exclusions > 0).sort((a, b) => b.exclusions - a.exclusions)
+        .map((p) => ({ name: pname(p), label: `${p.exclusions}`, exclusions: p.exclusions }))
+    : players.filter((p) => p.matchs > 0).map((p) => ({ p, v: p.exclusions / p.matchs })).sort((a, b) => b.v - a.v)
+        .map(({ p, v }) => ({ name: pname(p), label: `${fmtNum(v, 2)} · ${plural(p.matchs, "match")}`, exclusions: v }));
 
   // ---- gardiens
   const gkPlayers = gks.map((g) => ({ g, p: players.find((x) => x.key === g.key)! })).filter((x) => x.p);
-  const arrets = [...gkPlayers].sort((a, b) => b.p.arrets - a.p.arrets)
-    .map(({ p }) => ({ name: pname(p), label: `${p.arrets} arrêt${p.arrets > 1 ? "s" : ""}`, arrets: p.arrets }));
+  const arrets = modeArr === "cum"
+    ? [...gkPlayers].sort((a, b) => b.p.arrets - a.p.arrets)
+        .map(({ p }) => ({ name: pname(p), label: `${p.arrets} arrêt${p.arrets > 1 ? "s" : ""}`, arrets: p.arrets }))
+    : gkPlayers.filter(({ p }) => p.matchs > 0).map(({ p }) => ({ p, v: p.arrets / p.matchs })).sort((a, b) => b.v - a.v)
+        .map(({ p, v }) => ({ name: pname(p), label: `${fmtNum(v, 1)} arrêts / match · ${plural(p.matchs, "match")}`, arrets: v }));
   const typeKeys = ["JEU_RAPIDE", "JEU_PLACE", "SANS_OPPOSITION", "SEPT_METRES", "TOTAL"];
   const pctOf = (s: { arrets: number; buts: number; possAdv: number } | undefined) => {
     if (!s) return null;
@@ -112,37 +138,57 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
 
   return (
     <div className="grid" style={{ gap: 20 }}>
-      <Card title="Temps de jeu cumulé" sub={`Minutes jouées sur ${nbMatchs} match${nbMatchs > 1 ? "s" : ""} importé${nbMatchs > 1 ? "s" : ""}`}>
-        <HBars rows={minutes} series={[{ key: "minutes", name: "Minutes", color: C.brand }]} unit=" min" />
+      <Card
+        title={modeMin === "cum" ? "Temps de jeu cumulé" : "Temps de jeu moyen par match"}
+        sub={`Minutes jouées sur ${nbMatchs} match${nbMatchs > 1 ? "s" : ""} importé${nbMatchs > 1 ? "s" : ""}.${modeMin === "moy" ? AVG_NOTE : ""}`}
+        right={<Seg options={MODE_OPTS} value={modeMin} onChange={setModeMin} />}
+      >
+        <HBars rows={minutes} series={[{ key: "minutes", name: "Minutes", color: C.brand }]} unit={modeMin === "cum" ? " min" : " min / match"} decimals={modeMin === "cum" ? 0 : 1} />
       </Card>
 
-      <Card title="Buts cumulés" sub="Buts marqués par joueur de champ ; la part des buts à 7 mètres est isolée.">
-        <HBars rows={buts} series={[{ key: "jeu", name: "Buts (jeu)", color: C.brand }, { key: "sept", name: "Buts à 7 m", color: C.accent }]} />
+      <Card
+        title={modeButs === "cum" ? "Buts cumulés" : "Buts moyens par match"}
+        sub={`Buts marqués par joueur de champ ; la part des buts à 7 mètres est isolée.${modeButs === "moy" ? AVG_NOTE : ""}`}
+        right={<Seg options={MODE_OPTS} value={modeButs} onChange={setModeButs} />}
+      >
+        <HBars rows={buts} series={[{ key: "jeu", name: "Buts (jeu)", color: C.brand }, { key: "sept", name: "Buts à 7 m", color: C.accent }]} decimals={modeButs === "cum" ? 0 : 1} />
       </Card>
 
       <Card
         title="Efficacité au tir"
-        sub="Buts ÷ tirs, cumul de la saison. Le détail (buts/tirs) figure à droite de chaque barre."
+        sub="Buts ÷ tirs, cumul de la saison (indicateur de ratio : pas de moyenne par match). Le détail (buts/tirs) figure à droite de chaque barre."
         right={<Seg options={[{ value: "all", label: "Tous tirs" }, { value: "no7", label: "Hors 7 m" }, { value: "only7", label: "7 m seuls" }]} value={tirMode} onChange={setTirMode} />}
       >
         <HBars rows={effRows} series={[{ key: "pct", name: "Efficacité", color: C.good }]} unit=" %" />
       </Card>
 
-      <Card title="Pertes de balle cumulées" sub="Pertes de balle imputées à chaque joueur de champ.">
-        <HBars rows={pertes} series={[{ key: "pertes", name: "Pertes de balle", color: C.bad }]} />
+      <Card
+        title={modePertes === "cum" ? "Pertes de balle cumulées" : "Pertes de balle moyennes par match"}
+        sub={`Pertes de balle imputées à chaque joueur de champ.${modePertes === "moy" ? AVG_NOTE : ""}`}
+        right={<Seg options={MODE_OPTS} value={modePertes} onChange={setModePertes} />}
+      >
+        <HBars rows={pertes} series={[{ key: "pertes", name: "Pertes de balle", color: C.bad }]} decimals={modePertes === "cum" ? 0 : 1} />
       </Card>
 
-      <Card title="Discipline" sub="Nombre cumulé d'exclusions de 2 minutes subies par joueur.">
-        <HBars rows={discipline} series={[{ key: "exclusions", name: "Exclusions 2 min", color: C.accent }]} />
+      <Card
+        title={modeDisc === "cum" ? "Discipline" : "Discipline — moyenne par match"}
+        sub={`${modeDisc === "cum" ? "Nombre cumulé" : "Nombre"} d'exclusions de 2 minutes subies par joueur.${modeDisc === "moy" ? AVG_NOTE : ""}`}
+        right={<Seg options={MODE_OPTS} value={modeDisc} onChange={setModeDisc} />}
+      >
+        <HBars rows={discipline} series={[{ key: "exclusions", name: "Exclusions 2 min", color: C.accent }]} decimals={modeDisc === "cum" ? 0 : 2} />
       </Card>
 
-      <Card title="Gardiens — arrêts cumulés" sub="Nombre d'arrêts par gardien sur la saison.">
-        <HBars rows={arrets} series={[{ key: "arrets", name: "Arrêts", color: C.violet }]} />
+      <Card
+        title={modeArr === "cum" ? "Gardiens — arrêts cumulés" : "Gardiens — arrêts moyens par match"}
+        sub={`Nombre d'arrêts par gardien sur la saison.${modeArr === "moy" ? AVG_NOTE : ""}`}
+        right={<Seg options={MODE_OPTS} value={modeArr} onChange={setModeArr} />}
+      >
+        <HBars rows={arrets} series={[{ key: "arrets", name: "Arrêts", color: C.violet }]} decimals={modeArr === "cum" ? 0 : 1} />
       </Card>
 
       <Card
         title="Gardiens — % d'arrêt par type d'attaque"
-        sub="Calculé depuis les logs de possessions adverses, gardien présent sur le terrain."
+        sub="Calculé depuis les logs de possessions adverses, gardien présent sur le terrain (indicateur de ratio : pas de moyenne par match)."
         right={<Seg options={[{ value: "tirs", label: "Sur tirs cadrés" }, { value: "poss", label: "Sur possessions adverses" }]} value={gkBase} onChange={setGkBase} />}
       >
         {gkPlayers.length === 0 ? <p className="muted">Aucune donnée.</p> : (
