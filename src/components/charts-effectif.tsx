@@ -91,6 +91,9 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
   const pertes = field.filter((p) => p.matchs > 0).sort((a, b) => b.pertes - a.pertes)
     .map((p) => ({ name: pname(p), label: `${p.pertes}`, pertes: p.pertes }));
 
+  const discipline = players.filter((p) => p.matchs > 0 || p.minutes > 0 || p.exclusions > 0).sort((a, b) => b.exclusions - a.exclusions)
+    .map((p) => ({ name: pname(p), label: `${p.exclusions}`, exclusions: p.exclusions }));
+
   // ---- gardiens
   const gkPlayers = gks.map((g) => ({ g, p: players.find((x) => x.key === g.key)! })).filter((x) => x.p);
   const arrets = [...gkPlayers].sort((a, b) => b.p.arrets - a.p.arrets)
@@ -127,6 +130,10 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
 
       <Card title="Pertes de balle cumulées" sub="Pertes de balle imputées à chaque joueur de champ.">
         <HBars rows={pertes} series={[{ key: "pertes", name: "Pertes de balle", color: C.bad }]} />
+      </Card>
+
+      <Card title="Discipline" sub="Nombre cumulé d'exclusions de 2 minutes subies par joueur.">
+        <HBars rows={discipline} series={[{ key: "exclusions", name: "Exclusions 2 min", color: C.accent }]} />
       </Card>
 
       <Card title="Gardiens — arrêts cumulés" sub="Nombre d'arrêts par gardien sur la saison.">
