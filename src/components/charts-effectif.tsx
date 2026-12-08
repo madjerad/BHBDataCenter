@@ -72,7 +72,6 @@ function HBars({ rows, series, unit, decimals = 0 }: { rows: HRow[]; series: { k
 
 export default function EffectifCharts({ players, gks, nbMatchs }: { players: PlayerStat[]; gks: GkStat[]; nbMatchs: number }) {
   const [tirMode, setTirMode] = useState<"all" | "no7" | "only7">("all");
-  const [gkBase, setGkBase] = useState<"tirs" | "poss">("tirs");
   const [modeMin, setModeMin] = useState<Mode>("cum");
   const [modeButs, setModeButs] = useState<Mode>("cum");
   const [modePertes, setModePertes] = useState<Mode>("cum");
@@ -125,9 +124,9 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
     : gkPlayers.filter(({ p }) => p.matchs > 0).map(({ p }) => ({ p, v: p.arrets / p.matchs })).sort((a, b) => b.v - a.v)
         .map(({ p, v }) => ({ name: pname(p), label: `${fmtNum(v, 1)} arrêts / match · ${plural(p.matchs, "match")}`, arrets: v }));
   const typeKeys = ["JEU_RAPIDE", "JEU_PLACE", "SANS_OPPOSITION", "SEPT_METRES", "TOTAL"];
-  const pctOf = (s: { arrets: number; buts: number; possAdv: number } | undefined) => {
+  const pctOf = (s: { arrets: number; buts: number } | undefined) => {
     if (!s) return null;
-    const den = gkBase === "tirs" ? s.arrets + s.buts : s.possAdv;
+    const den = s.arrets + s.buts; // tirs subis = arrêts + buts encaissés
     return den > 0 ? (s.arrets / den) * 100 : null;
   };
   const gkChart = typeKeys.map((t) => {
@@ -188,8 +187,7 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
 
       <Card
         title="Gardiens — % d'arrêt par type d'attaque"
-        sub="Calculé depuis les logs de possessions adverses, gardien présent sur le terrain (indicateur de ratio : pas de moyenne par match)."
-        right={<Seg options={[{ value: "tirs", label: "Sur tirs cadrés" }, { value: "poss", label: "Sur possessions adverses" }]} value={gkBase} onChange={setGkBase} />}
+        sub="Arrêts ÷ tirs subis (arrêts + buts encaissés), gardien présent sur le terrain (indicateur de ratio : pas de moyenne par match)."
       >
         {gkPlayers.length === 0 ? <p className="muted">Aucune donnée.</p> : (
           <>
@@ -214,7 +212,7 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
             <div className="tbl-wrap" style={{ marginTop: 14 }}>
               <table className="tbl">
                 <thead>
-                  <tr><th>Gardien · type</th><th>Arrêts</th><th>Buts encaissés</th><th>Possessions adverses</th><th>% d&apos;arrêt</th></tr>
+                  <tr><th>Gardien · type</th><th>Arrêts</th><th>Buts encaissés</th><th>% d&apos;arrêt</th></tr>
                 </thead>
                 <tbody>
                   {gkPlayers.flatMap(({ g, p }) =>
@@ -223,7 +221,7 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
                       return (
                         <tr key={`${g.key}-${t}`} className={t === "TOTAL" ? "tot" : ""}>
                           <td className="k">{t === "TOTAL" ? `${p.prenom} ${p.nom} — total` : `\u00A0\u00A0\u00A0${TYPE_LABELS[t] ?? t}`}</td>
-                          <td>{s?.arrets ?? 0}</td><td>{s?.buts ?? 0}</td><td>{s?.possAdv ?? 0}</td><td>{pctOf(s) == null ? "—" : `${fmtNum(pctOf(s), 1)} %`}</td>
+                          <td>{s?.arrets ?? 0}</td><td>{s?.buts ?? 0}</td><td>{pctOf(s) == null ? "—" : `${fmtNum(pctOf(s), 1)} %`}</td>
                         </tr>
                       );
                     })
@@ -232,11 +230,10 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
               </table>
             </div>
             <details className="defs" open>
-              <summary>Deux bases de calcul</summary>
+              <summary>Base de calcul</summary>
               <ul>
-                <li><b>Sur tirs cadrés</b> : arrêts ÷ (arrêts + buts encaissés). C&apos;est le taux d&apos;arrêt usuel.</li>
-                <li><b>Sur possessions adverses</b> : arrêts ÷ toutes les possessions adverses jouées pendant la présence du gardien (y compris ballons perdus ou tirs non cadrés). C&apos;est la base de la colonne « Tirs subis » des feuilles de match.</li>
-                <li>Le gardien est identifié comme présent si son numéro figure parmi les 7 joueurs de la possession.</li>
+                <li><b>% d&apos;arrêt</b> = arrêts ÷ tirs subis, soit arrêts ÷ (arrêts + buts encaissés pendant la présence du gardien).</li>
+                <li>Calculé depuis les logs de match : le gardien est considéré présent si son numéro figure parmi les 7 joueurs de la possession.</li>
               </ul>
             </details>
           </>
