@@ -76,7 +76,6 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
   const [modeButs, setModeButs] = useState<Mode>("cum");
   const [modePertes, setModePertes] = useState<Mode>("cum");
   const [modeDisc, setModeDisc] = useState<Mode>("cum");
-  const [modeArr, setModeArr] = useState<Mode>("cum");
 
   const played = players.filter((p) => p.minutes > 0 || p.matchs > 0);
   const field = played.filter((p) => !p.isGK);
@@ -118,17 +117,17 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
 
   // ---- gardiens
   const gkPlayers = gks.map((g) => ({ g, p: players.find((x) => x.key === g.key)! })).filter((x) => x.p);
-  const arrets = modeArr === "cum"
-    ? [...gkPlayers].sort((a, b) => b.p.arrets - a.p.arrets)
-        .map(({ p }) => ({ name: pname(p), label: `${p.arrets} arrêt${p.arrets > 1 ? "s" : ""}`, arrets: p.arrets }))
-    : gkPlayers.filter(({ p }) => p.matchs > 0).map(({ p }) => ({ p, v: p.arrets / p.matchs })).sort((a, b) => b.v - a.v)
-        .map(({ p, v }) => ({ name: pname(p), label: `${fmtNum(v, 1)} arrêts / match · ${plural(p.matchs, "match")}`, arrets: v }));
   const typeKeys = ["JEU_RAPIDE", "JEU_PLACE", "SANS_OPPOSITION", "SEPT_METRES", "TOTAL"];
   const pctOf = (s: { arrets: number; buts: number } | undefined) => {
     if (!s) return null;
     const den = s.arrets + s.buts; // tirs subis = arrêts + buts encaissés
     return den > 0 ? (s.arrets / den) * 100 : null;
   };
+  const gkPct = gkPlayers
+    .map(({ p, g }) => ({ p, s: g.byType["TOTAL"], v: pctOf(g.byType["TOTAL"]) }))
+    .filter((x) => x.v != null)
+    .sort((a, b) => (b.v as number) - (a.v as number))
+    .map(({ p, s, v }) => ({ name: pname(p), label: `${fmtNum(v, 1)} %  (${s!.arrets}/${s!.arrets + s!.buts})`, pct: v as number }));
   const gkChart = typeKeys.map((t) => {
     const row: Record<string, any> = { type: t === "TOTAL" ? "Tous types" : TYPE_LABELS[t] ?? t };
     for (const { g } of gkPlayers) { const v = pctOf(g.byType[t]); row[g.key] = v === 0 ? 0.01 : v; }
@@ -178,11 +177,10 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
       </Card>
 
       <Card
-        title={modeArr === "cum" ? "Gardiens — arrêts cumulés" : "Gardiens — arrêts moyens par match"}
-        sub={`Nombre d'arrêts par gardien sur la saison.${modeArr === "moy" ? AVG_NOTE : ""}`}
-        right={<Seg options={MODE_OPTS} value={modeArr} onChange={setModeArr} />}
+        title="Gardiens — % d'arrêt"
+        sub="Arrêts ÷ tirs subis (arrêts + buts encaissés) sur l'ensemble de la saison, gardien présent sur le terrain. Le détail (arrêts/tirs subis) figure à droite de chaque barre."
       >
-        <HBars rows={arrets} series={[{ key: "arrets", name: "Arrêts", color: C.violet }]} decimals={modeArr === "cum" ? 0 : 1} />
+        <HBars rows={gkPct} series={[{ key: "pct", name: "% d'arrêt", color: C.violet }]} unit=" %" decimals={1} />
       </Card>
 
       <Card
