@@ -153,3 +153,25 @@ footer.foot { text-align: center; color: var(--ink-3); font-size: 12.5px; paddin
 .pgrid { grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); }
 .pcard .ph, .pfiche .ph { position: relative; }
 .photo { position: absolute; inset: 0; }
+
+/* ---------- Analyse adversaire ---------- */
+.tlogo { object-fit: contain; flex: none; }
+.upc { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.upc-item { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); transition: 0.12s; }
+.upc-item:hover { border-color: var(--brand-2); }
+.upc-item.on { border-color: var(--brand-2); box-shadow: 0 0 0 2px var(--brand-2); }
+.upc-t { flex: 1; min-width: 0; }
+.upc-t .adv { font-weight: 700; font-size: 14px; line-height: 1.25; }
+.upc-t .dt { font-size: 12.5px; color: var(--ink-3); }
+.advhead .advid { display: flex; align-items: center; gap: 18px; }
+.advhead .tlogo { background: #fff; border-radius: 16px; padding: 6px; }
+.advhead .t { font-size: clamp(20px, 3.4vw, 30px); font-weight: 800; letter-spacing: -0.02em; }
+.kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #eef1f6; font-size: 14px; }
+.kv > div:last-child { border-bottom: 0; }
+.kv span { color: var(--ink-2); } .kv b { font-variant-numeric: tabular-nums; }
+.formrow { display: grid; grid-template-columns: 56px 1fr auto auto auto; gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid #eef1f6; }
+.formrow:last-child { border-bottom: 0; }
+.formrow .adv { font-weight: 700; } .formrow .dt { font-size: 13px; color: var(--ink-3); }
+.formstrip { display: flex; gap: 6px; }
+.pnum { display: inline-block; min-width: 26px; margin-right: 8px; padding: 1px 6px; text-align: center; background: var(--brand-soft); color: var(--brand); border-radius: 7px; font-weight: 800; font-size: 12.5px; }
+@media (max-width: 640px) { .formrow { grid-template-columns: 44px 1fr auto; } .formrow .hide-s { display: none; } }

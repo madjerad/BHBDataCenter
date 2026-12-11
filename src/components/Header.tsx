@@ -8,6 +8,7 @@ const ITEMS = [
   { href: "/matchs", label: "Matchs" },
   { href: "/effectif", label: "Effectif" },
   { href: "/joueurs", label: "Fiches joueurs" },
+  { href: "/analyse-adversaire", label: "Analyse adversaire" },
 ];
 
 export default function Header({ saisons, defaultSaison }: { saisons: string[]; defaultSaison: string | null }) {
