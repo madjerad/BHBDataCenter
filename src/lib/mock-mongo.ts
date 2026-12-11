@@ -436,6 +436,46 @@ function buildSeedData() {
     }
   });
 
+  // Add BHB's played matches + rival-vs-rival matches to champ_matchs for a full mock standings table
+  for (const m of matchDefs.filter((x) => x.imp)) {
+    const isDom = m.lieu === "Domicile";
+    champ_matchs.push({
+      _id: `champ_bhb_${m.j}`,
+      saison,
+      journee_num: m.j,
+      date_iso: m.date,
+      equipe_dom_cle: isDom ? "beaune handball" : m.cle,
+      equipe_ext_cle: isDom ? m.cle : "beaune handball",
+      equipe_dom: isDom ? "BEAUNE HANDBALL" : m.nomFfhb,
+      equipe_ext: isDom ? m.nomFfhb : "BEAUNE HANDBALL",
+      score_dom: isDom ? m.sb : m.sa,
+      score_ext: isDom ? m.sa : m.sb,
+    });
+  }
+  const extraPairs: [number, number, number, number, number, number][] = [
+    [1, 0, 1, 29, 27, 1],
+    [2, 2, 3, 30, 30, 2],
+    [3, 4, 0, 26, 28, 3],
+    [4, 1, 4, 31, 28, 4],
+    [5, 3, 2, 27, 29, 5],
+  ];
+  for (const [idx, a, b, sa, sb, j] of extraPairs) {
+    const ea = oppRivals[a];
+    const eb = oppRivals[b];
+    champ_matchs.push({
+      _id: `champ_extra_${idx}`,
+      saison,
+      journee_num: j,
+      date_iso: `2025-09-${String(6 + j * 7).padStart(2, "0")}`,
+      equipe_dom_cle: ea.cle,
+      equipe_ext_cle: eb.cle,
+      equipe_dom: ea.nom,
+      equipe_ext: eb.nom,
+      score_dom: sa,
+      score_ext: sb,
+    });
+  }
+
   return {
     matchs,
     synthese_match,

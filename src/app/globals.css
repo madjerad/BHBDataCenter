@@ -184,3 +184,24 @@ footer.foot { text-align: center; color: var(--ink-3); font-size: 12.5px; paddin
 .formstrip { display: flex; gap: 6px; }
 .pnum { display: inline-block; min-width: 26px; margin-right: 8px; padding: 1px 6px; text-align: center; background: var(--brand-soft); color: var(--brand); border-radius: 7px; font-weight: 800; font-size: 12.5px; }
 @media (max-width: 640px) { .formrow { grid-template-columns: 44px 1fr auto; } .formrow .hide-s { display: none; } }
+
+/* ---------- Classement ---------- */
+.cls-table th.cls-pos, .cls-table td.cls-pos { text-align: center; width: 46px; padding-left: 8px; padding-right: 8px; }
+.cls-table th.cls-club, .cls-table td.cls-club { text-align: left; }
+.cls-table th.cls-pts, .cls-table td.cls-pts { font-weight: 800; color: var(--brand); background: #f6f9ff; }
+.cls-table th.cls-forme, .cls-table td.cls-forme { text-align: center; }
+.cls-rank { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; font-weight: 800; font-size: 13px; color: var(--ink-2); }
+.cls-rank.top1 { background: var(--brand); color: #fff; }
+.cls-rank.top3 { background: var(--brand-soft); color: var(--brand); }
+.cls-bhb td { background: var(--brand-soft); }
+.cls-bhb td.cls-pts { background: #dce7fc; }
+.cls-bhb .cls-name { color: var(--brand); font-weight: 800; }
+.cls-fstrip { display: inline-flex; align-items: center; gap: 5px; justify-content: center; }
+.cls-fpill { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; font-size: 11.5px; font-weight: 800; color: #fff; line-height: 1; font-style: normal; cursor: default; }
+.cls-fpill.f-V { background: var(--good); }
+.cls-fpill.f-N { background: var(--ink-3); }
+.cls-fpill.f-D { background: var(--bad); }
+.cls-fpill.last { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--ink); }
+.cls-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 14px; font-size: 12.5px; color: var(--ink-2); }
+.cls-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.cls-legend .cls-fpill { width: 20px; height: 20px; font-size: 10.5px; border-radius: 6px; }

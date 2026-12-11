@@ -5,6 +5,7 @@ import { saisonLabel } from "@/lib/format";
 
 const ITEMS = [
   { href: "/", label: "Accueil" },
+  { href: "/classement", label: "Classement" },
   { href: "/matchs", label: "Matchs" },
   { href: "/effectif", label: "Effectif" },
   { href: "/joueurs", label: "Fiches joueurs" },
