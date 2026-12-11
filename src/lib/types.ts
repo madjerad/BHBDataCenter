@@ -28,6 +28,14 @@ export interface BlocPoint {
   bloc: string;
   pourMoy: number; contreMoy: number; ecartMoy: number;
   pourCum: number; contreCum: number; ecartCum: number;
+  effTir?: number | null;
+  pertesMoy?: number;
+  pertesCum?: number;
+  effDef?: number | null;
+  bhbButs?: number;
+  bhbTirs?: number;
+  advStops?: number;
+  advPoss?: number;
 }
 export interface DmaPoint { minute: number; bhb: number | null; adv: number | null }
 export interface ScorePoint { minute: number; bhb: number; adv: number; ecart: number }

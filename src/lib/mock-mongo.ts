@@ -327,11 +327,14 @@ function buildSeedData() {
       const gk = minute <= 40 ? { joueur_id: "j_16", numero: 16 } : { joueur_id: "j_12", numero: 12 };
       const typeCode = ATTACK_TYPES[(pid + m.j) % ATTACK_TYPES.length];
       const isSave = eq === "ADV" && issue === 0 && pid % 4 === 0;
+      const isBhbTurnover = eq === "BHB" && issue === 0 && pid % 5 === 1;
+      const blocIdx = Math.min(BLOCS.length - 1, Math.floor(((pid - 1) / totPoss) * BLOCS.length));
       possessions.push({
         saison,
         match_id: m.id,
         possession_id: pid,
         minute,
+        bloc: BLOCS[blocIdx],
         equipe: eq,
         score_bhb: curB,
         score_adv: curA,
@@ -339,6 +342,7 @@ function buildSeedData() {
         dma_adv: Number((0.46 + 0.07 * Math.cos(pid / 15 + m.j)).toFixed(3)),
         type_attaque_code: typeCode,
         issue,
+        tireur_numero: eq === "BHB" ? (isBhbTurnover ? 0 : [3, 4, 7, 10, 13][pid % 5]) : null,
         arret_gardien_numero: isSave ? gk.numero : null,
         arret_gardien_joueur_id: isSave ? gk.joueur_id : null,
         joueurs_terrain: [gk, { joueur_id: "j_3", numero: 3 }, { joueur_id: "j_4", numero: 4 }, { joueur_id: "j_7", numero: 7 }, { joueur_id: "j_8", numero: 8 }, { joueur_id: "j_10", numero: 10 }, { joueur_id: "j_13", numero: 13 }],

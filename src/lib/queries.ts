@@ -116,6 +116,34 @@ const KPI_DEFS: { key: string; label: string; hint: string; format: "num" | "pct
   { key: "discipline", label: "Discipline", hint: "Exclusions de 2 minutes subies par match", format: "num", get: (s) => n(s?.totaux?.effectif?.exclusions_2min) ?? ind(s, "nb_inf") },
 ];
 
+const BLOC_LABELS = ["0-8", "8-15", "15-23", "23-30", "30-37", "37-45", "45-53", "53-60"] as const;
+
+function blocForPossession(p: any): string | null {
+  if (typeof p.bloc === "string" && (BLOC_LABELS as readonly string[]).includes(p.bloc)) {
+    return p.bloc;
+  }
+  const min = n(p.minute);
+  if (min == null) return null;
+  if (min < 7.5) return "0-8";
+  if (min < 15) return "8-15";
+  if (min < 22.5) return "15-23";
+  if (min <= 30) {
+    if (p.mi_temps === 2 || p.periode === 2) return "30-37";
+    return "23-30";
+  }
+  if (min < 37.5) return "30-37";
+  if (min < 45) return "37-45";
+  if (min < 52.5) return "45-53";
+  return "53-60";
+}
+
+function isBhbTurnover(p: any): boolean {
+  if (p.tireur_numero !== undefined) return p.tireur_numero === 0 || p.tireur_numero == null;
+  if (p.tireur !== undefined) return p.tireur === 0 || p.tireur === "0" || p.tireur == null;
+  if (p.perte_balle !== undefined) return Boolean(p.perte_balle);
+  return false;
+}
+
 export async function getHomeData(saison: string): Promise<HomeData> {
   const db = await getDb();
   const matchs = await db.collection("matchs").find({ saison, statut_import: "importe" }).sort({ journee_num: 1 }).toArray();
@@ -127,7 +155,16 @@ export async function getHomeData(saison: string): Promise<HomeData> {
         db.collection("synthese_match").find({ match_id: { $in: ids } }).toArray(),
         db.collection("blocs_temps").find({ match_id: { $in: ids } }).sort({ ordre: 1 }).toArray(),
         db.collection("possessions")
-          .find({ match_id: { $in: ids } }, { projection: { match_id: 1, possession_id: 1, minute: 1, dma_bhb: 1, dma_adv: 1 } })
+          .find(
+            { match_id: { $in: ids } },
+            {
+              projection: {
+                match_id: 1, possession_id: 1, minute: 1, dma_bhb: 1, dma_adv: 1,
+                equipe: 1, issue: 1, bloc: 1, mi_temps: 1, periode: 1,
+                tireur: 1, tireur_numero: 1, perte_balle: 1,
+              },
+            }
+          )
           .toArray(),
       ])
     : [[], [], []];
@@ -144,14 +181,52 @@ export async function getHomeData(saison: string): Promise<HomeData> {
 
   const blocsOut: Record<Scope, BlocPoint[]> = { ...empty } as any;
   for (const s of SCOPES) {
+    const scopePoss = poss.filter((p) => inScope(s, lieu.get(String(p.match_id)) ?? ""));
+    const statsByBloc = new Map<string, { bhbButs: number; bhbTirs: number; bhbPertes: number; advStops: number; advPoss: number }>();
+    for (const p of scopePoss) {
+      const bl = blocForPossession(p);
+      if (!bl) continue;
+      let st = statsByBloc.get(bl);
+      if (!st) {
+        st = { bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0 };
+        statsByBloc.set(bl, st);
+      }
+      if (p.equipe === "BHB") {
+        if (isBhbTurnover(p) && p.issue !== 1) {
+          st.bhbPertes += 1;
+        } else {
+          st.bhbTirs += 1;
+          if (p.issue === 1) st.bhbButs += 1;
+        }
+      } else if (p.equipe === "ADV") {
+        st.advPoss += 1;
+        if (p.issue !== 1) st.advStops += 1;
+      }
+    }
+
     const rows = blocs.filter((b) => inScope(s, lieu.get(b.match_id) ?? ""));
     const byOrdre = groupBy(rows, (b) => String(b.ordre));
+    const nMatchs = nbMatchs[s];
     blocsOut[s] = [...byOrdre.entries()]
       .sort((a, b) => Number(a[0]) - Number(b[0]))
       .map(([, g]) => {
+        const blocLabel = String(g[0].bloc);
         const pour = g.map((b) => n(b.buts_bhb)), contre = g.map((b) => n(b.buts_adv));
         const pm = mean(pour) ?? 0, cm = mean(contre) ?? 0, pc = sum(pour), cc = sum(contre);
-        return { bloc: String(g[0].bloc), pourMoy: pm, contreMoy: cm, ecartMoy: pm - cm, pourCum: pc, contreCum: cc, ecartCum: pc - cc };
+        const st = statsByBloc.get(blocLabel) ?? { bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0 };
+        return {
+          bloc: blocLabel,
+          pourMoy: pm, contreMoy: cm, ecartMoy: pm - cm,
+          pourCum: pc, contreCum: cc, ecartCum: pc - cc,
+          effTir: st.bhbTirs > 0 ? (st.bhbButs / st.bhbTirs) * 100 : null,
+          pertesMoy: nMatchs > 0 ? st.bhbPertes / nMatchs : 0,
+          pertesCum: st.bhbPertes,
+          effDef: st.advPoss > 0 ? (st.advStops / st.advPoss) * 100 : null,
+          bhbButs: st.bhbButs,
+          bhbTirs: st.bhbTirs,
+          advStops: st.advStops,
+          advPoss: st.advPoss,
+        };
       });
   }
 
