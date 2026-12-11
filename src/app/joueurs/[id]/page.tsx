@@ -4,6 +4,7 @@ import { getJoueurDetail, getSaisonContext } from "@/lib/queries";
 import { TYPE_LABELS, fmtDateShort, fmtNum, fmtPct, saisonLabel } from "@/lib/format";
 import { Card, LieuBadge, Tile } from "@/components/ui";
 import PlayerPhoto from "@/components/PlayerPhoto";
+import TeamLogo from "@/components/TeamLogo";
 import PlayerCharts from "@/components/charts-player";
 
 export const dynamic = "force-dynamic";
@@ -102,7 +103,16 @@ export default async function Fiche({
               <tbody>
                 {d.matchs.map((r) => (
                   <tr key={r.matchId}>
-                    <td className="k"><Link href={`/matchs/${r.matchId}?saison=${saison}`}>J{r.journee} · {r.adversaire}</Link>{" "}<span className="muted">{fmtDateShort(r.dateIso)}</span>{" "}<LieuBadge lieu={r.lieu} /></td>
+                    <td className="k">
+                      <span className="match-cell">
+                        <TeamLogo nom={r.nomFfhb ?? (r.adversaire ? r.adversaire.toUpperCase() : null)} size={28} />
+                        <span>
+                          <Link href={`/matchs/${r.matchId}?saison=${saison}`}>J{r.journee} · {r.adversaire}</Link>{" "}
+                          <span className="muted">{fmtDateShort(r.dateIso)}</span>{" "}
+                          <LieuBadge lieu={r.lieu} />
+                        </span>
+                      </span>
+                    </td>
                     <td>{r.minutes ?? "—"}{r.minutes != null ? " min" : ""}</td>
                     {p.isGK ? <><td>{r.arrets ?? "—"}</td><td>{r.tirsSubis ?? "—"}</td></> : (
                       <>

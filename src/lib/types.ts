@@ -70,6 +70,7 @@ export interface PlayerMatchRow {
   matchId: string;
   journee: number;
   adversaire: string;
+  nomFfhb?: string | null;
   lieu: Lieu;
   dateIso: string;
   minutes: number | null;

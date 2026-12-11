@@ -257,13 +257,23 @@ export async function getJoueurDetail(saison: string, key: string): Promise<Joue
   const player = players.get(key);
   if (!player) return null;
   const rows = bilan.filter((b) => (b.joueur_id ? String(b.joueur_id) : `num-${b.numero}`) === key);
-  const mdocs = await db.collection("matchs").find({ saison }).toArray();
-  const mmap = new Map(mdocs.map((m) => [String(m._id), toMatchRow(m)]));
+  const [mdocs, equipes] = await Promise.all([
+    db.collection("matchs").find({ saison }).toArray(),
+    db.collection("champ_equipes").find({ saison }).toArray(),
+  ]);
+  const nom = new Map(equipes.map((e: any) => [String(e.cle), String(e.nom)]));
+  const mmap = new Map(
+    mdocs.map((m) => [
+      String(m._id),
+      { ...toMatchRow(m), nomFfhb: nom.get(String(m.adversaire_cle)) ?? (m.adversaire ? String(m.adversaire).toUpperCase() : null) },
+    ])
+  );
   const matchs: PlayerMatchRow[] = rows
     .map((b) => {
       const m = mmap.get(String(b.match_id));
       return {
-        matchId: String(b.match_id), journee: m?.journee ?? b.journee_num, adversaire: m?.adversaire ?? "", lieu: (m?.lieu ?? "Domicile") as any,
+        matchId: String(b.match_id), journee: m?.journee ?? b.journee_num, adversaire: m?.adversaire ?? "",
+        nomFfhb: m?.nomFfhb ?? null, lieu: (m?.lieu ?? "Domicile") as any,
         dateIso: m?.dateIso ?? "", minutes: n(b.temps_jeu_min), buts: n(b.buts), tirs: n(b.tirs), buts7: n(b.buts_7m), tirs7: n(b.tirs_7m),
         pertes: n(b.pertes_balle), exclusions: n(b.exclusions_2min), arrets: n(b.arrets_gb), tirsSubis: n(b.tirs_subis_gb),
       };

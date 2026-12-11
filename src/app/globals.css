@@ -171,6 +171,7 @@ footer.foot { text-align: center; color: var(--ink-3); font-size: 12.5px; paddin
 .mcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid #eef2f9; margin-top: auto; }
 .mcard-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .mcard-score { font-weight: 800; font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.match-cell { display: inline-flex; align-items: center; gap: 10px; }
 .advhead .advid { display: flex; align-items: center; gap: 18px; }
 .advhead .tlogo { background: #fff; border-radius: 16px; padding: 6px; }
 .advhead .t { font-size: clamp(20px, 3.4vw, 30px); font-weight: 800; letter-spacing: -0.02em; }
