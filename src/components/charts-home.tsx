@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { BlocPoint, DmaPoint, Scope } from "@/lib/types";
 import { fmtNum, fmtSigned } from "@/lib/format";
 import { C, axisProps, tooltipStyle } from "./chart-utils";
@@ -11,6 +11,19 @@ import Seg from "./Seg";
 const SCOPE_OPTS: { value: Scope; label: string }[] = [
   { value: "all", label: "Tous" }, { value: "dom", label: "Domicile" }, { value: "ext", label: "Extérieur" },
 ];
+
+function DiamondDot({ cx, cy, active }: { cx?: number; cy?: number; active?: boolean }) {
+  if (typeof cx !== "number" || typeof cy !== "number" || Number.isNaN(cx) || Number.isNaN(cy)) return null;
+  const r = active ? 7 : 5.5;
+  return (
+    <polygon
+      points={`${cx},${cy - r} ${cx + r},${cy} ${cx},${cy + r} ${cx - r},${cy}`}
+      fill="#eab308"
+      stroke="#a16207"
+      strokeWidth={1.5}
+    />
+  );
+}
 
 export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; nb: Record<Scope, number> }) {
   const [scope, setScope] = useState<Scope>("all");
@@ -24,13 +37,20 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
     contre: mode === "moy" ? b.contreMoy : b.contreCum,
     ecart: mode === "moy" ? b.ecartMoy : b.ecartCum,
     effTir: b.effTir ?? null,
-    pertes: mode === "moy" ? (b.pertesMoy ?? 0) : (b.pertesCum ?? 0),
+    pertesCum: b.pertesCum ?? 0,
     effDef: b.effDef ?? null,
     bhbButs: b.bhbButs ?? 0,
     bhbTirs: b.bhbTirs ?? 0,
     advStops: b.advStops ?? 0,
     advPoss: b.advPoss ?? 0,
   }));
+  const totBhbButs = data.reduce((s, r) => s + r.bhbButs, 0);
+  const totBhbTirs = data.reduce((s, r) => s + r.bhbTirs, 0);
+  const avgEffTir = totBhbTirs > 0 ? (totBhbButs / totBhbTirs) * 100 : null;
+  const totAdvStops = data.reduce((s, r) => s + r.advStops, 0);
+  const totAdvPoss = data.reduce((s, r) => s + r.advPoss, 0);
+  const avgEffDef = totAdvPoss > 0 ? (totAdvStops / totAdvPoss) * 100 : null;
+
   const d = mode === "moy" ? 1 : 0;
   const controls = (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -79,16 +99,33 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
         <div className="grid g2" style={{ marginTop: 20 }}>
           <Card
             title="Efficacité au tir et pertes de balle par bloc"
-            sub={`Buts ÷ tirs (%) et pertes de balle (${mode === "moy" ? "moyenne / match" : "cumul"}) · ${sub}`}
+            sub={`Buts ÷ tirs (%) et pertes de balle (cumul) · ${sub}`}
             right={<Seg options={SCOPE_OPTS} value={scope} onChange={setScope} />}
           >
             <div style={{ height: 300 }}>
               <ResponsiveContainer>
-                <BarChart data={data} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
+                <ComposedChart data={data} margin={{ top: 12, right: 4, left: -8, bottom: 0 }}>
                   <CartesianGrid stroke={C.grid} vertical={false} />
                   <XAxis dataKey="bloc" {...axisProps} />
-                  <YAxis yAxisId="eff" {...axisProps} domain={[0, 100]} unit=" %" />
-                  <YAxis yAxisId="pertes" orientation="right" {...axisProps} allowDecimals={mode === "moy"} />
+                  <YAxis
+                    yAxisId="eff"
+                    {...axisProps}
+                    domain={[30, 80]}
+                    ticks={[30, 40, 50, 60, 70, 80]}
+                    allowDataOverflow
+                    unit=" %"
+                  />
+                  <YAxis yAxisId="pertes" orientation="right" {...axisProps} allowDecimals={false} />
+                  {avgEffTir != null && (
+                    <ReferenceLine
+                      yAxisId="eff"
+                      y={avgEffTir}
+                      stroke="#146c49"
+                      strokeDasharray="5 5"
+                      strokeWidth={1.8}
+                      label={{ value: `Moy. ${fmtNum(avgEffTir, 1)} %`, position: "insideTopRight", fill: "#146c49", fontSize: 11, fontWeight: 600 }}
+                    />
+                  )}
                   <Tooltip
                     {...tooltipStyle}
                     formatter={((v: any, name: any, item: any) => {
@@ -96,27 +133,54 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
                         const row = item?.payload;
                         return [`${fmtNum(v, 1)} % (${row?.bhbButs ?? 0}/${row?.bhbTirs ?? 0})`, name];
                       }
-                      return [fmtNum(v, d), name];
+                      return [fmtNum(v, 0), name];
                     }) as any}
                     labelFormatter={(l) => `${l} min`}
                   />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                  <Bar yAxisId="eff" dataKey="effTir" name="Efficacité au tir (%)" fill={C.good} radius={[6, 6, 0, 0]} />
-                  <Bar yAxisId="pertes" dataKey="pertes" name="Pertes de balle" fill={C.bad} radius={[6, 6, 0, 0]} />
-                </BarChart>
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Bar yAxisId="eff" dataKey="effTir" name="Efficacité au tir (%)" fill={C.good} legendType="circle" radius={[6, 6, 0, 0]} />
+                  <Line
+                    yAxisId="pertes"
+                    type="monotone"
+                    dataKey="pertesCum"
+                    name="Pertes de balle (cumul)"
+                    stroke="#eab308"
+                    strokeOpacity={0}
+                    strokeWidth={0}
+                    legendType="diamond"
+                    dot={(p: any) => <DiamondDot key={`dot-${p.index}`} cx={p.cx} cy={p.cy} />}
+                    activeDot={(p: any) => <DiamondDot key={`adot-${p.index}`} cx={p.cx} cy={p.cy} active />}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           </Card>
           <Card
             title="Efficacité défensive par bloc"
-            sub={`Possessions adverses sans but encaissé ÷ possessions adverses · ${sub}`}
+            sub={`Possessions adverses sans but encaissé ÷ possessions adverses (cumul) · ${sub}`}
           >
             <div style={{ height: 300 }}>
               <ResponsiveContainer>
-                <BarChart data={data} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                <BarChart data={data} margin={{ top: 12, right: 8, left: -8, bottom: 0 }}>
                   <CartesianGrid stroke={C.grid} vertical={false} />
                   <XAxis dataKey="bloc" {...axisProps} />
-                  <YAxis {...axisProps} domain={[0, 100]} unit=" %" />
+                  <YAxis
+                    {...axisProps}
+                    domain={[30, 70]}
+                    ticks={[30, 40, 50, 60, 70]}
+                    allowDataOverflow
+                    unit=" %"
+                  />
+                  {avgEffDef != null && (
+                    <ReferenceLine
+                      y={avgEffDef}
+                      stroke={C.brandDark}
+                      strokeDasharray="5 5"
+                      strokeWidth={1.8}
+                      label={{ value: `Moy. ${fmtNum(avgEffDef, 1)} %`, position: "insideTopRight", fill: C.brandDark, fontSize: 11, fontWeight: 600 }}
+                    />
+                  )}
                   <Tooltip
                     {...tooltipStyle}
                     formatter={((v: any, name: any, item: any) => {
