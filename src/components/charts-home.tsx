@@ -2,8 +2,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { BlocPoint, DmaPoint, Scope } from "@/lib/types";
-import { fmtNum, fmtSigned } from "@/lib/format";
+import type { AttackTypeCounts, BlocPoint, DmaPoint, Scope } from "@/lib/types";
+import { TYPE_LABELS, fmtNum, fmtSigned } from "@/lib/format";
 import { C, axisProps, tooltipStyle } from "./chart-utils";
 import { Card } from "./ui";
 import Seg from "./Seg";
@@ -11,6 +11,27 @@ import Seg from "./Seg";
 const SCOPE_OPTS: { value: Scope; label: string }[] = [
   { value: "all", label: "Tous" }, { value: "dom", label: "Domicile" }, { value: "ext", label: "Extérieur" },
 ];
+const TYPE_MODE_OPTS: { value: "poss" | "buts"; label: string }[] = [
+  { value: "poss", label: "Possessions" }, { value: "buts", label: "Buts" },
+];
+const ATTACK_TYPES = [
+  { code: "JEU_RAPIDE", label: TYPE_LABELS.JEU_RAPIDE, color: C.brand },
+  { code: "JEU_PLACE", label: TYPE_LABELS.JEU_PLACE, color: C.accent },
+  { code: "SANS_OPPOSITION", label: TYPE_LABELS.SANS_OPPOSITION, color: C.teal },
+  { code: "SEPT_METRES", label: TYPE_LABELS.SEPT_METRES, color: C.violet },
+] as const;
+
+function buildAttackTypeRows(blocs: BlocPoint[], pick: (b: BlocPoint) => AttackTypeCounts | undefined) {
+  return blocs.map((b) => {
+    const c = pick(b);
+    const total = c ? ATTACK_TYPES.reduce((s, t) => s + c[t.code], 0) : 0;
+    const row: Record<string, any> = { bloc: b.bloc, total, counts: c ?? null };
+    for (const t of ATTACK_TYPES) {
+      row[t.code] = total > 0 && c ? (c[t.code] / total) * 100 : 0;
+    }
+    return row;
+  });
+}
 
 function DiamondDot({ cx, cy, active }: { cx?: number; cy?: number; active?: boolean }) {
   if (typeof cx !== "number" || typeof cy !== "number" || Number.isNaN(cx) || Number.isNaN(cy)) return null;
@@ -28,8 +49,12 @@ function DiamondDot({ cx, cy, active }: { cx?: number; cy?: number; active?: boo
 export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; nb: Record<Scope, number> }) {
   const [scope, setScope] = useState<Scope>("all");
   const [mode, setMode] = useState<"moy" | "cum">("moy");
+  const [typeMode, setTypeMode] = useState<"poss" | "buts">("poss");
   const hasEff = (["all", "dom", "ext"] as Scope[]).some((s) =>
     blocs[s].some((b) => b.effTir !== undefined || b.effDef !== undefined || b.pertesCum !== undefined)
+  );
+  const hasAttackTypes = (["all", "dom", "ext"] as Scope[]).some((s) =>
+    blocs[s].some((b) => b.bhbPossByType !== undefined || b.advPossByType !== undefined)
   );
   const data = blocs[scope].map((b) => ({
     bloc: b.bloc,
@@ -51,11 +76,20 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
   const totAdvPoss = data.reduce((s, r) => s + r.advPoss, 0);
   const avgEffDef = totAdvPoss > 0 ? (totAdvStops / totAdvPoss) * 100 : null;
 
+  const bhbTypeData = buildAttackTypeRows(blocs[scope], (b) => (typeMode === "poss" ? b.bhbPossByType : b.bhbButsByType));
+  const advTypeData = buildAttackTypeRows(blocs[scope], (b) => (typeMode === "poss" ? b.advPossByType : b.advButsByType));
+
   const d = mode === "moy" ? 1 : 0;
   const controls = (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       <Seg options={SCOPE_OPTS} value={scope} onChange={setScope} />
       <Seg options={[{ value: "moy", label: "Moyenne / match" }, { value: "cum", label: "Cumul" }]} value={mode} onChange={setMode} />
+    </div>
+  );
+  const typeControls = (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <Seg options={SCOPE_OPTS} value={scope} onChange={setScope} />
+      <Seg options={TYPE_MODE_OPTS} value={typeMode} onChange={setTypeMode} />
     </div>
   );
   const sub = `${nb[scope]} match${nb[scope] > 1 ? "s" : ""} · blocs de temps (minutes)`;
@@ -190,6 +224,82 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
                     labelFormatter={(l) => `${l} min`}
                   />
                   <Bar dataKey="effDef" name="Efficacité défensive" fill={C.brand} radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+        </div>
+      )}
+      {hasAttackTypes && (
+        <div className="grid g2" style={{ marginTop: 20 }}>
+          <Card
+            title="Types d'attaques BHB par bloc (%)"
+            sub={`Répartition des ${typeMode === "poss" ? "possessions offensives" : "buts marqués"} par type d'attaque (cumul) · ${sub}`}
+            right={typeControls}
+          >
+            <div style={{ height: 310 }}>
+              <ResponsiveContainer>
+                <BarChart data={bhbTypeData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                  <CartesianGrid stroke={C.grid} vertical={false} />
+                  <XAxis dataKey="bloc" {...axisProps} />
+                  <YAxis {...axisProps} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} unit=" %" />
+                  <Tooltip
+                    {...tooltipStyle}
+                    formatter={((v: any, name: any, item: any) => {
+                      const row = item?.payload;
+                      const cnt = row?.counts?.[item?.dataKey] ?? 0;
+                      const tot = row?.total ?? 0;
+                      return [`${fmtNum(v, 1)} % (${cnt}/${tot})`, name];
+                    }) as any}
+                    labelFormatter={(l) => `${l} min`}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                  {ATTACK_TYPES.map((t, i) => (
+                    <Bar
+                      key={t.code}
+                      dataKey={t.code}
+                      name={t.label}
+                      stackId="a"
+                      fill={t.color}
+                      radius={i === ATTACK_TYPES.length - 1 ? [6, 6, 0, 0] : 0}
+                    />
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+          <Card
+            title="Types d'attaques subis par bloc (%)"
+            sub={`Répartition des ${typeMode === "poss" ? "possessions adverses" : "buts encaissés"} par type d'attaque (cumul) · ${sub}`}
+            right={<Seg options={TYPE_MODE_OPTS} value={typeMode} onChange={setTypeMode} />}
+          >
+            <div style={{ height: 310 }}>
+              <ResponsiveContainer>
+                <BarChart data={advTypeData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                  <CartesianGrid stroke={C.grid} vertical={false} />
+                  <XAxis dataKey="bloc" {...axisProps} />
+                  <YAxis {...axisProps} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} unit=" %" />
+                  <Tooltip
+                    {...tooltipStyle}
+                    formatter={((v: any, name: any, item: any) => {
+                      const row = item?.payload;
+                      const cnt = row?.counts?.[item?.dataKey] ?? 0;
+                      const tot = row?.total ?? 0;
+                      return [`${fmtNum(v, 1)} % (${cnt}/${tot})`, name];
+                    }) as any}
+                    labelFormatter={(l) => `${l} min`}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                  {ATTACK_TYPES.map((t, i) => (
+                    <Bar
+                      key={t.code}
+                      dataKey={t.code}
+                      name={t.label}
+                      stackId="a"
+                      fill={t.color}
+                      radius={i === ATTACK_TYPES.length - 1 ? [6, 6, 0, 0] : 0}
+                    />
+                  ))}
                 </BarChart>
               </ResponsiveContainer>
             </div>

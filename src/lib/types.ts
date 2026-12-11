@@ -24,6 +24,12 @@ export interface KpiRow {
   dom: number | null;
   ext: number | null;
 }
+export interface AttackTypeCounts {
+  JEU_RAPIDE: number;
+  JEU_PLACE: number;
+  SANS_OPPOSITION: number;
+  SEPT_METRES: number;
+}
 export interface BlocPoint {
   bloc: string;
   pourMoy: number; contreMoy: number; ecartMoy: number;
@@ -36,6 +42,10 @@ export interface BlocPoint {
   bhbTirs?: number;
   advStops?: number;
   advPoss?: number;
+  bhbPossByType?: AttackTypeCounts;
+  bhbButsByType?: AttackTypeCounts;
+  advPossByType?: AttackTypeCounts;
+  advButsByType?: AttackTypeCounts;
 }
 export interface DmaPoint { minute: number; bhb: number | null; adv: number | null }
 export interface ScorePoint { minute: number; bhb: number; adv: number; ecart: number }

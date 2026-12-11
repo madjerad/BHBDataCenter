@@ -2,7 +2,7 @@
 import { getDb } from "./mongo";
 import { splitSourceName } from "./format";
 import type {
-  BlocPoint, DmaPoint, EffectifData, GkStat, HomeData, JoueurDetail, KpiRow, MatchDetail, MatchRow,
+  AttackTypeCounts, BlocPoint, DmaPoint, EffectifData, GkStat, HomeData, JoueurDetail, KpiRow, MatchDetail, MatchRow,
   PlayerMatchRow, PlayerStat, Scope, ScorePoint,
 } from "./types";
 import { TYPE_LABELS } from "./format";
@@ -144,6 +144,18 @@ function isBhbTurnover(p: any): boolean {
   return false;
 }
 
+const ATTACK_CODES = ["JEU_RAPIDE", "JEU_PLACE", "SANS_OPPOSITION", "SEPT_METRES"] as const;
+type AttackCode = (typeof ATTACK_CODES)[number];
+const zeroAttackTypes = (): AttackTypeCounts => ({
+  JEU_RAPIDE: 0,
+  JEU_PLACE: 0,
+  SANS_OPPOSITION: 0,
+  SEPT_METRES: 0,
+});
+function isAttackCode(v: string): v is AttackCode {
+  return (ATTACK_CODES as readonly string[]).includes(v);
+}
+
 export async function getHomeData(saison: string): Promise<HomeData> {
   const db = await getDb();
   const matchs = await db.collection("matchs").find({ saison, statut_import: "importe" }).sort({ journee_num: 1 }).toArray();
@@ -161,7 +173,7 @@ export async function getHomeData(saison: string): Promise<HomeData> {
               projection: {
                 match_id: 1, possession_id: 1, minute: 1, dma_bhb: 1, dma_adv: 1,
                 equipe: 1, issue: 1, bloc: 1, mi_temps: 1, periode: 1,
-                tireur: 1, tireur_numero: 1, perte_balle: 1,
+                tireur: 1, tireur_numero: 1, perte_balle: 1, type_attaque_code: 1,
               },
             }
           )
@@ -182,15 +194,24 @@ export async function getHomeData(saison: string): Promise<HomeData> {
   const blocsOut: Record<Scope, BlocPoint[]> = { ...empty } as any;
   for (const s of SCOPES) {
     const scopePoss = poss.filter((p) => inScope(s, lieu.get(String(p.match_id)) ?? ""));
-    const statsByBloc = new Map<string, { bhbButs: number; bhbTirs: number; bhbPertes: number; advStops: number; advPoss: number }>();
+    const statsByBloc = new Map<string, {
+      bhbButs: number; bhbTirs: number; bhbPertes: number; advStops: number; advPoss: number;
+      bhbPossByType: AttackTypeCounts; bhbButsByType: AttackTypeCounts;
+      advPossByType: AttackTypeCounts; advButsByType: AttackTypeCounts;
+    }>();
     for (const p of scopePoss) {
       const bl = blocForPossession(p);
       if (!bl) continue;
       let st = statsByBloc.get(bl);
       if (!st) {
-        st = { bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0 };
+        st = {
+          bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0,
+          bhbPossByType: zeroAttackTypes(), bhbButsByType: zeroAttackTypes(),
+          advPossByType: zeroAttackTypes(), advButsByType: zeroAttackTypes(),
+        };
         statsByBloc.set(bl, st);
       }
+      const typeCode = String(p.type_attaque_code ?? "");
       if (p.equipe === "BHB") {
         if (isBhbTurnover(p) && p.issue !== 1) {
           st.bhbPertes += 1;
@@ -198,9 +219,17 @@ export async function getHomeData(saison: string): Promise<HomeData> {
           st.bhbTirs += 1;
           if (p.issue === 1) st.bhbButs += 1;
         }
+        if (isAttackCode(typeCode)) {
+          st.bhbPossByType[typeCode] += 1;
+          if (p.issue === 1) st.bhbButsByType[typeCode] += 1;
+        }
       } else if (p.equipe === "ADV") {
         st.advPoss += 1;
         if (p.issue !== 1) st.advStops += 1;
+        if (isAttackCode(typeCode)) {
+          st.advPossByType[typeCode] += 1;
+          if (p.issue === 1) st.advButsByType[typeCode] += 1;
+        }
       }
     }
 
@@ -213,7 +242,11 @@ export async function getHomeData(saison: string): Promise<HomeData> {
         const blocLabel = String(g[0].bloc);
         const pour = g.map((b) => n(b.buts_bhb)), contre = g.map((b) => n(b.buts_adv));
         const pm = mean(pour) ?? 0, cm = mean(contre) ?? 0, pc = sum(pour), cc = sum(contre);
-        const st = statsByBloc.get(blocLabel) ?? { bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0 };
+        const st = statsByBloc.get(blocLabel) ?? {
+          bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0,
+          bhbPossByType: zeroAttackTypes(), bhbButsByType: zeroAttackTypes(),
+          advPossByType: zeroAttackTypes(), advButsByType: zeroAttackTypes(),
+        };
         return {
           bloc: blocLabel,
           pourMoy: pm, contreMoy: cm, ecartMoy: pm - cm,
@@ -226,6 +259,10 @@ export async function getHomeData(saison: string): Promise<HomeData> {
           bhbTirs: st.bhbTirs,
           advStops: st.advStops,
           advPoss: st.advPoss,
+          bhbPossByType: st.bhbPossByType,
+          bhbButsByType: st.bhbButsByType,
+          advPossByType: st.advPossByType,
+          advButsByType: st.advButsByType,
         };
       });
   }
