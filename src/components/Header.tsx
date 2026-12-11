@@ -28,7 +28,7 @@ export default function Header({ saisons, defaultSaison }: { saisons: string[]; 
       <div className="topbar-in">
         <Link href={`/${qs}`} className="brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" />
+          <img src="/BEAUNE%20HANDBALL.png" alt="Beaune Handball" />
           <span>
             Beaune Handball
             <small>Statistiques</small>

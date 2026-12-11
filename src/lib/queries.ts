@@ -42,8 +42,15 @@ export async function getSaisonContext(param?: string) {
 
 export async function getMatchs(saison: string): Promise<MatchRow[]> {
   const db = await getDb();
-  const docs = await db.collection("matchs").find({ saison }).sort({ journee_num: 1 }).toArray();
-  return docs.map(toMatchRow);
+  const [docs, equipes] = await Promise.all([
+    db.collection("matchs").find({ saison }).sort({ journee_num: 1 }).toArray(),
+    db.collection("champ_equipes").find({ saison }).toArray(),
+  ]);
+  const nom = new Map(equipes.map((e: any) => [String(e.cle), String(e.nom)]));
+  return docs.map((m) => ({
+    ...toMatchRow(m),
+    nomFfhb: nom.get(String(m.adversaire_cle)) ?? (m.adversaire ? String(m.adversaire).toUpperCase() : null),
+  }));
 }
 
 /* ------------------------------------------------------------------ courbes */

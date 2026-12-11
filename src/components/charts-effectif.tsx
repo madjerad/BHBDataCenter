@@ -42,8 +42,8 @@ function HBars({ rows, series, unit, decimals = 0 }: { rows: HRow[]; series: { k
             <BarChart layout="vertical" data={data} margin={{ top: 2, right: 135, left: 4, bottom: 2 }} barCategoryGap="24%">
               <CartesianGrid stroke={C.grid} horizontal={false} />
               <XAxis type="number" {...axisProps} allowDecimals={decimals > 0} tickFormatter={(v: number) => fmtNum(v, decimals > 0 ? 1 : 0)} />
-              <YAxis type="category" dataKey="name" width={200} {...axisProps} tick={{ fill: "#0f1b2d", fontSize: 13 }} interval={0} />
-              <Tooltip cursor={{ fill: "rgba(47,107,196,.06)" }} content={(<HTip unit={unit} decimals={decimals} />) as any} />
+              <YAxis type="category" dataKey="name" width={200} {...axisProps} tick={{ fill: "#202c53", fontSize: 13 }} interval={0} />
+              <Tooltip cursor={{ fill: "rgba(0,51,153,.06)" }} content={(<HTip unit={unit} decimals={decimals} />) as any} />
               {series.map((s, i) => (
                 <Bar key={s.key} dataKey={s.key} name={s.name} stackId="a" fill={s.color} radius={i === last ? [0, 6, 6, 0] : 0} />
               ))}
@@ -51,7 +51,7 @@ function HBars({ rows, series, unit, decimals = 0 }: { rows: HRow[]; series: { k
                 <LabelList
                   dataKey={END}
                   content={((p: any) => (
-                    <text x={p.x + 8} y={p.y + p.height / 2} dy={4} fontSize={12.5} fontWeight={700} fill="#0f1b2d">
+                    <text x={p.x + 8} y={p.y + p.height / 2} dy={4} fontSize={12.5} fontWeight={700} fill="#202c53">
                       {rows[p.index]?.label}
                     </text>
                   )) as any}
@@ -198,7 +198,7 @@ export default function EffectifCharts({ players, gks, nbMatchs }: { players: Pl
                   <Tooltip {...tooltipStyle} formatter={((v: any, n: any) => [v == null ? "—" : `${fmtNum(v < 0.1 ? 0 : v, 1)} %`, n]) as any} />
                   {gkPlayers.map(({ g, p }, i) => (
                     <Bar key={g.key} dataKey={g.key} name={`${p.prenom} ${p.nom}`} fill={SERIES_COLORS[(i + 2) % SERIES_COLORS.length]} radius={[6, 6, 0, 0]}>
-                      <LabelList dataKey={g.key} position="top" formatter={((v: any) => (v == null ? "" : `${fmtNum(v < 0.1 ? 0 : v, 0)}%`)) as any} style={{ fontSize: 11, fontWeight: 700, fill: "#0f1b2d" }} />
+                      <LabelList dataKey={g.key} position="top" formatter={((v: any) => (v == null ? "" : `${fmtNum(v < 0.1 ? 0 : v, 0)}%`)) as any} style={{ fontSize: 11, fontWeight: 700, fill: "#202c53" }} />
                     </Bar>
                   ))}
                 </BarChart>

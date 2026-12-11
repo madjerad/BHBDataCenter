@@ -7,9 +7,9 @@ import { getSaisonContext } from "@/lib/queries";
 export const metadata: Metadata = {
   title: { default: "BHB · Statistiques", template: "%s · BHB Statistiques" },
   description: "Statistiques de Beaune Handball : indicateurs de match, effectif et fiches joueurs.",
-  icons: { icon: "/logo.svg" },
+  icons: { icon: "/BEAUNE HANDBALL.png" },
 };
-export const viewport: Viewport = { themeColor: "#0f1b2d", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#202C53", width: "device-width", initialScale: 1 };
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 export default function TeamLogo({ nom, size = 44 }: { nom: string | null; size?: number }) {
   const [ko, setKo] = useState(false);
   const ref = useRef<HTMLImageElement>(null);
-  const src = nom && !ko ? `/${encodeURIComponent(nom)}.png` : "/logo.svg";
+  const src = nom && !ko ? `/${encodeURIComponent(nom)}.png` : "/BEAUNE%20HANDBALL.png";
 
   // l'erreur de chargement peut survenir avant l'hydratation : on revérifie au montage
   useEffect(() => {

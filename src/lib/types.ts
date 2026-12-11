@@ -6,6 +6,7 @@ export interface MatchRow {
   saison: string;
   journee: number;
   adversaire: string;
+  nomFfhb?: string | null;
   lieu: Lieu;
   dateIso: string;
   importe: boolean;
