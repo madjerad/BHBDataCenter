@@ -19,8 +19,12 @@ export default async function Fiche({
   if (!d) notFound();
   const p = d.player;
   const eff = (b: number, t: number) => (t > 0 ? fmtPct((b / t) * 100, 0) : "—");
-  const gkTot = d.gk?.byType["TOTAL"];
-  const gkPct = gkTot && gkTot.arrets + gkTot.buts > 0 ? (gkTot.arrets / (gkTot.arrets + gkTot.buts)) * 100 : null;
+  const gkPctOf = (type: string) => {
+    const s = d.gk?.byType[type];
+    const den = s ? s.arrets + s.buts : 0;
+    return den > 0 ? (s!.arrets / den) * 100 : null;
+  };
+  const gkPct = gkPctOf("TOTAL");
   const perMatch = (v: number) => (p.matchs > 0 ? fmtNum(v / p.matchs, 1) : "—");
 
   return (
@@ -45,10 +49,18 @@ export default async function Fiche({
         <Tile value={perMatch(p.minutes)} unit="min" label="Temps / match" />
         {p.isGK ? (
           <>
-            <Tile value={p.arrets} label="Arrêts" />
-            <Tile value={perMatch(p.arrets)} label="Arrêts / match" />
-            <Tile value={gkPct == null ? "—" : fmtNum(gkPct, 1)} unit="%" label="% d'arrêt (tirs cadrés)" />
-            <Tile value={gkTot?.buts ?? "—"} label="Buts encaissés (sur le terrain)" />
+            <Tile value={gkPct == null ? "—" : fmtNum(gkPct, 1)} unit={gkPct == null ? undefined : "%"} label="% d'arrêt (tirs cadrés)" />
+            {(["JEU_RAPIDE", "JEU_PLACE", "SANS_OPPOSITION", "SEPT_METRES"] as const).map((t) => {
+              const v = gkPctOf(t);
+              return (
+                <Tile
+                  key={t}
+                  value={v == null ? "—" : fmtNum(v, 1)}
+                  unit={v == null ? undefined : "%"}
+                  label={`% d'arrêt · ${TYPE_LABELS[t]}`}
+                />
+              );
+            })}
           </>
         ) : (
           <>
@@ -96,33 +108,47 @@ export default async function Fiche({
               <thead>
                 <tr>
                   <th>Match</th><th>Temps</th>
-                  {p.isGK ? <><th>Arrêts</th><th>Poss. adverses</th></> : <><th>Buts</th><th>Tirs</th><th>Eff.</th><th>7 m</th><th>Pertes</th></>}
+                  {p.isGK ? <><th>Arrêts</th><th>Tirs subis</th><th>% d&apos;arrêt</th></> : <><th>Buts</th><th>Tirs</th><th>Eff.</th><th>7 m</th><th>Pertes</th></>}
                   <th>2 min</th>
                 </tr>
               </thead>
               <tbody>
-                {d.matchs.map((r) => (
-                  <tr key={r.matchId}>
-                    <td className="k">
-                      <span className="match-cell">
-                        <TeamLogo nom={r.nomFfhb ?? (r.adversaire ? r.adversaire.toUpperCase() : null)} size={28} />
-                        <span>
-                          <Link href={`/matchs/${r.matchId}?saison=${saison}`}>J{r.journee} · {r.adversaire}</Link>{" "}
-                          <span className="muted">{fmtDateShort(r.dateIso)}</span>{" "}
-                          <LieuBadge lieu={r.lieu} />
+                {d.matchs.map((r) => {
+                  const gkTotM = r.gkByType?.["TOTAL"];
+                  const gkArretsM = gkTotM ? gkTotM.arrets : r.arrets;
+                  const gkTirsSubisM = gkTotM ? gkTotM.arrets + gkTotM.buts : r.tirsSubis;
+                  const gkPctM = gkTotM && gkTotM.arrets + gkTotM.buts > 0
+                    ? (gkTotM.arrets / (gkTotM.arrets + gkTotM.buts)) * 100
+                    : null;
+                  return (
+                    <tr key={r.matchId}>
+                      <td className="k">
+                        <span className="match-cell">
+                          <TeamLogo nom={r.nomFfhb ?? (r.adversaire ? r.adversaire.toUpperCase() : null)} size={28} />
+                          <span>
+                            <Link href={`/matchs/${r.matchId}?saison=${saison}`}>J{r.journee} · {r.adversaire}</Link>{" "}
+                            <span className="muted">{fmtDateShort(r.dateIso)}</span>{" "}
+                            <LieuBadge lieu={r.lieu} />
+                          </span>
                         </span>
-                      </span>
-                    </td>
-                    <td>{r.minutes ?? "—"}{r.minutes != null ? " min" : ""}</td>
-                    {p.isGK ? <><td>{r.arrets ?? "—"}</td><td>{r.tirsSubis ?? "—"}</td></> : (
-                      <>
-                        <td>{r.buts ?? "—"}</td><td>{r.tirs ?? "—"}</td><td>{eff(r.buts ?? 0, r.tirs ?? 0)}</td>
-                        <td>{r.tirs7 ? `${r.buts7 ?? 0}/${r.tirs7}` : "—"}</td><td>{r.pertes ?? "—"}</td>
-                      </>
-                    )}
-                    <td>{r.exclusions ?? "—"}</td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>{r.minutes ?? "—"}{r.minutes != null ? " min" : ""}</td>
+                      {p.isGK ? (
+                        <>
+                          <td>{gkArretsM ?? "—"}</td>
+                          <td>{gkTirsSubisM ?? "—"}</td>
+                          <td>{gkPctM != null ? fmtPct(gkPctM, 1) : "—"}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td>{r.buts ?? "—"}</td><td>{r.tirs ?? "—"}</td><td>{eff(r.buts ?? 0, r.tirs ?? 0)}</td>
+                          <td>{r.tirs7 ? `${r.buts7 ?? 0}/${r.tirs7}` : "—"}</td><td>{r.pertes ?? "—"}</td>
+                        </>
+                      )}
+                      <td>{r.exclusions ?? "—"}</td>
+                    </tr>
+                  );
+                })}
                 {d.matchs.length === 0 && <tr><td colSpan={8} className="muted">Aucun match joué pour le moment.</td></tr>}
               </tbody>
             </table>

@@ -77,6 +77,7 @@ export interface PlayerMatchRow {
   buts: number | null; tirs: number | null; buts7: number | null; tirs7: number | null;
   pertes: number | null; exclusions: number | null;
   arrets: number | null; tirsSubis: number | null;
+  gkByType?: Record<string, GkTypeStat> | null;
 }
 export interface JoueurDetail {
   saison: string;

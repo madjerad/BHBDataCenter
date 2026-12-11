@@ -236,6 +236,46 @@ async function computeGk(db: Awaited<ReturnType<typeof getDb>>, saison: string, 
   return [...out.values()];
 }
 
+/** Arrêts / buts encaissés / possessions adverses par gardien et par type d'attaque, par match (depuis les logs). */
+async function computeGkByMatch(
+  db: Awaited<ReturnType<typeof getDb>>,
+  saison: string,
+  gkKey: string
+): Promise<Map<string, Record<string, { arrets: number; buts: number; possAdv: number }>>> {
+  const byMatch = new Map<string, Record<string, { arrets: number; buts: number; possAdv: number }>>();
+  const add = (matchId: string, type: string, f: "arrets" | "buts" | "possAdv") => {
+    let m = byMatch.get(matchId);
+    if (!m) {
+      m = {};
+      byMatch.set(matchId, m);
+    }
+    for (const t of [type, "TOTAL"]) (m[t] ??= { arrets: 0, buts: 0, possAdv: 0 })[f] += 1;
+  };
+  const poss = await db.collection("possessions")
+    .find(
+      { saison, equipe: "ADV" },
+      { projection: { match_id: 1, type_attaque_code: 1, issue: 1, arret_gardien_numero: 1, arret_gardien_joueur_id: 1, joueurs_terrain: 1 } }
+    )
+    .toArray();
+  for (const p of poss) {
+    const mid = String(p.match_id ?? "");
+    if (!mid) continue;
+    const type = String(p.type_attaque_code ?? "AUTRE");
+    const onCourt = (p.joueurs_terrain ?? []).some(
+      (j: any) => (j.joueur_id ? String(j.joueur_id) : `num-${j.numero}`) === gkKey
+    );
+    if (onCourt) {
+      add(mid, type, "possAdv");
+      if (p.issue === 1) add(mid, type, "buts");
+    }
+    if (p.arret_gardien_numero) {
+      const s = p.arret_gardien_joueur_id ? String(p.arret_gardien_joueur_id) : `num-${p.arret_gardien_numero}`;
+      if (s === gkKey) add(mid, type, "arrets");
+    }
+  }
+  return byMatch;
+}
+
 const sortPlayers = (a: PlayerStat, b: PlayerStat) => (a.numero ?? 999) - (b.numero ?? 999);
 
 export async function getEffectifData(saison: string): Promise<EffectifData> {
@@ -257,9 +297,12 @@ export async function getJoueurDetail(saison: string, key: string): Promise<Joue
   const player = players.get(key);
   if (!player) return null;
   const rows = bilan.filter((b) => (b.joueur_id ? String(b.joueur_id) : `num-${b.numero}`) === key);
-  const [mdocs, equipes] = await Promise.all([
+  const isActiveGk = player.isGK && player.matchs > 0;
+  const [mdocs, equipes, gks, gkByMatch] = await Promise.all([
     db.collection("matchs").find({ saison }).toArray(),
     db.collection("champ_equipes").find({ saison }).toArray(),
+    isActiveGk ? computeGk(db, saison, new Set([key])) : Promise.resolve([]),
+    isActiveGk ? computeGkByMatch(db, saison, key) : Promise.resolve(new Map()),
   ]);
   const nom = new Map(equipes.map((e: any) => [String(e.cle), String(e.nom)]));
   const mmap = new Map(
@@ -270,16 +313,18 @@ export async function getJoueurDetail(saison: string, key: string): Promise<Joue
   );
   const matchs: PlayerMatchRow[] = rows
     .map((b) => {
-      const m = mmap.get(String(b.match_id));
+      const mid = String(b.match_id);
+      const m = mmap.get(mid);
       return {
-        matchId: String(b.match_id), journee: m?.journee ?? b.journee_num, adversaire: m?.adversaire ?? "",
+        matchId: mid, journee: m?.journee ?? b.journee_num, adversaire: m?.adversaire ?? "",
         nomFfhb: m?.nomFfhb ?? null, lieu: (m?.lieu ?? "Domicile") as any,
         dateIso: m?.dateIso ?? "", minutes: n(b.temps_jeu_min), buts: n(b.buts), tirs: n(b.tirs), buts7: n(b.buts_7m), tirs7: n(b.tirs_7m),
         pertes: n(b.pertes_balle), exclusions: n(b.exclusions_2min), arrets: n(b.arrets_gb), tirsSubis: n(b.tirs_subis_gb),
+        gkByType: isActiveGk ? (gkByMatch.get(mid) ?? null) : null,
       };
     })
     .sort((a, b) => a.journee - b.journee);
-  const gk = player.isGK && player.matchs > 0 ? (await computeGk(db, saison, new Set([key])))[0] ?? null : null;
+  const gk = gks[0] ?? null;
   return { saison, player, gk, matchs };
 }
 
