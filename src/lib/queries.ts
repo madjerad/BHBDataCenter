@@ -144,6 +144,23 @@ function isBhbTurnover(p: any): boolean {
   return false;
 }
 
+function isTruthyFlag(v: unknown): boolean {
+  if (v === true || v === 1) return true;
+  if (typeof v === "string") {
+    const s = v.trim().toLowerCase();
+    return s === "1" || s === "true" || s === "oui" || s === "yes" || s === "inf_start" || s === "x";
+  }
+  return false;
+}
+
+function isInfStartPossession(p: any): boolean {
+  if (isTruthyFlag(p?.INF_Start) || isTruthyFlag(p?.inf_start)) return true;
+  const ev = String(p?.evenement ?? p?.event ?? p?.marqueur ?? "").trim().toUpperCase();
+  if (ev === "INF_START") return true;
+  if (Array.isArray(p?.events) && p.events.some((e: any) => String(e).trim().toUpperCase() === "INF_START")) return true;
+  return false;
+}
+
 const ATTACK_CODES = ["JEU_RAPIDE", "JEU_PLACE", "SANS_OPPOSITION", "SEPT_METRES"] as const;
 type AttackCode = (typeof ATTACK_CODES)[number];
 const zeroAttackTypes = (): AttackTypeCounts => ({
@@ -162,7 +179,7 @@ export async function getHomeData(saison: string): Promise<HomeData> {
   const lieu = new Map(matchs.map((m) => [String(m._id), String(m.lieu)]));
   const ids = [...lieu.keys()];
   const empty = { all: [], dom: [], ext: [] };
-  const [synth, blocs, poss] = ids.length
+  const [synth, blocs, poss, infPeriodes] = ids.length
     ? await Promise.all([
         db.collection("synthese_match").find({ match_id: { $in: ids } }).toArray(),
         db.collection("blocs_temps").find({ match_id: { $in: ids } }).sort({ ordre: 1 }).toArray(),
@@ -174,12 +191,19 @@ export async function getHomeData(saison: string): Promise<HomeData> {
                 match_id: 1, possession_id: 1, minute: 1, dma_bhb: 1, dma_adv: 1,
                 equipe: 1, issue: 1, bloc: 1, mi_temps: 1, periode: 1,
                 tireur: 1, tireur_numero: 1, perte_balle: 1, type_attaque_code: 1,
+                INF_Start: 1, inf_start: 1, evenement: 1, event: 1, marqueur: 1, events: 1,
               },
             }
           )
           .toArray(),
+        db.collection("periodes_numeriques")
+          .find(
+            { match_id: { $in: ids }, type: "INF" },
+            { projection: { match_id: 1, possession_debut: 1, bloc: 1 } }
+          )
+          .toArray(),
       ])
-    : [[], [], []];
+    : [[], [], [], []];
 
   const nbMatchs = Object.fromEntries(
     SCOPES.map((s) => [s, ids.filter((id) => inScope(s, lieu.get(id)!)).length])
@@ -191,25 +215,41 @@ export async function getHomeData(saison: string): Promise<HomeData> {
     return r as KpiRow;
   });
 
+  const possByMatchAndId = new Map<string, any>();
+  const matchesWithPossInfStart = new Set<string>();
+  for (const p of poss) {
+    const mid = String(p.match_id ?? "");
+    if (p.possession_id != null) possByMatchAndId.set(`${mid}:${p.possession_id}`, p);
+    if (isInfStartPossession(p)) matchesWithPossInfStart.add(mid);
+  }
+
   const blocsOut: Record<Scope, BlocPoint[]> = { ...empty } as any;
   for (const s of SCOPES) {
     const scopePoss = poss.filter((p) => inScope(s, lieu.get(String(p.match_id)) ?? ""));
     const statsByBloc = new Map<string, {
-      bhbButs: number; bhbTirs: number; bhbPertes: number; advStops: number; advPoss: number;
+      bhbButs: number; bhbTirs: number; bhbPertes: number; advStops: number; advPoss: number; infCum: number;
       bhbPossByType: AttackTypeCounts; bhbButsByType: AttackTypeCounts;
       advPossByType: AttackTypeCounts; advButsByType: AttackTypeCounts;
     }>();
-    for (const p of scopePoss) {
-      const bl = blocForPossession(p);
-      if (!bl) continue;
+    const ensureBloc = (bl: string) => {
       let st = statsByBloc.get(bl);
       if (!st) {
         st = {
-          bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0,
+          bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0, infCum: 0,
           bhbPossByType: zeroAttackTypes(), bhbButsByType: zeroAttackTypes(),
           advPossByType: zeroAttackTypes(), advButsByType: zeroAttackTypes(),
         };
         statsByBloc.set(bl, st);
+      }
+      return st;
+    };
+
+    for (const p of scopePoss) {
+      const bl = blocForPossession(p);
+      if (!bl) continue;
+      const st = ensureBloc(bl);
+      if (isInfStartPossession(p)) {
+        st.infCum += 1;
       }
       const typeCode = String(p.type_attaque_code ?? "");
       if (p.equipe === "BHB") {
@@ -233,6 +273,16 @@ export async function getHomeData(saison: string): Promise<HomeData> {
       }
     }
 
+    for (const ip of infPeriodes) {
+      const mid = String(ip.match_id ?? "");
+      if (!inScope(s, lieu.get(mid) ?? "") || matchesWithPossInfStart.has(mid)) continue;
+      const startPoss = ip.possession_debut != null ? possByMatchAndId.get(`${mid}:${ip.possession_debut}`) : null;
+      const bl = typeof ip.bloc === "string" && (BLOC_LABELS as readonly string[]).includes(ip.bloc)
+        ? ip.bloc
+        : startPoss ? blocForPossession(startPoss) : null;
+      if (bl) ensureBloc(bl).infCum += 1;
+    }
+
     const rows = blocs.filter((b) => inScope(s, lieu.get(b.match_id) ?? ""));
     const byOrdre = groupBy(rows, (b) => String(b.ordre));
     const nMatchs = nbMatchs[s];
@@ -243,7 +293,7 @@ export async function getHomeData(saison: string): Promise<HomeData> {
         const pour = g.map((b) => n(b.buts_bhb)), contre = g.map((b) => n(b.buts_adv));
         const pm = mean(pour) ?? 0, cm = mean(contre) ?? 0, pc = sum(pour), cc = sum(contre);
         const st = statsByBloc.get(blocLabel) ?? {
-          bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0,
+          bhbButs: 0, bhbTirs: 0, bhbPertes: 0, advStops: 0, advPoss: 0, infCum: 0,
           bhbPossByType: zeroAttackTypes(), bhbButsByType: zeroAttackTypes(),
           advPossByType: zeroAttackTypes(), advButsByType: zeroAttackTypes(),
         };
@@ -255,6 +305,7 @@ export async function getHomeData(saison: string): Promise<HomeData> {
           pertesMoy: nMatchs > 0 ? st.bhbPertes / nMatchs : 0,
           pertesCum: st.bhbPertes,
           effDef: st.advPoss > 0 ? (st.advStops / st.advPoss) * 100 : null,
+          infCum: st.infCum,
           bhbButs: st.bhbButs,
           bhbTirs: st.bhbTirs,
           advStops: st.advStops,

@@ -38,6 +38,7 @@ export interface BlocPoint {
   pertesMoy?: number;
   pertesCum?: number;
   effDef?: number | null;
+  infCum?: number;
   bhbButs?: number;
   bhbTirs?: number;
   advStops?: number;

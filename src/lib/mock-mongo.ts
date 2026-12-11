@@ -264,12 +264,17 @@ function buildSeedData() {
       });
     }
 
+    const infP1 = 18 + m.j * 5;
+    const infP2 = 58 + m.j * 6;
+    const infP3 = m.j % 2 === 1 ? 82 + m.j * 2 : null;
+
     // Périodes numériques
     periodes_numeriques.push(
       { match_id: m.id, type: "SUP", numero_periode: 1, possession_debut: 18, buts_bhb: 2, buts_adv: 1, differentiel: 1, possessions_bhb: 3, possessions_adv: 2 },
       { match_id: m.id, type: "SUP", numero_periode: 2, possession_debut: 62, buts_bhb: 2, buts_adv: 0, differentiel: 2, possessions_bhb: 2, possessions_adv: 2 },
-      { match_id: m.id, type: "INF", numero_periode: 1, possession_debut: 31, buts_bhb: 1, buts_adv: 2, differentiel: -1, possessions_bhb: 2, possessions_adv: 3 },
-      { match_id: m.id, type: "INF", numero_periode: 2, possession_debut: 84, buts_bhb: 1, buts_adv: 1, differentiel: 0, possessions_bhb: 2, possessions_adv: 2 }
+      { match_id: m.id, type: "INF", numero_periode: 1, possession_debut: infP1, buts_bhb: 1, buts_adv: 2, differentiel: -1, possessions_bhb: 2, possessions_adv: 3 },
+      { match_id: m.id, type: "INF", numero_periode: 2, possession_debut: infP2, buts_bhb: 1, buts_adv: 1, differentiel: 0, possessions_bhb: 2, possessions_adv: 2 },
+      ...(infP3 ? [{ match_id: m.id, type: "INF", numero_periode: 3, possession_debut: infP3, buts_bhb: 1, buts_adv: 1, differentiel: 0, possessions_bhb: 2, possessions_adv: 2 }] : [])
     );
 
     // Séries
@@ -329,6 +334,7 @@ function buildSeedData() {
       const isSave = eq === "ADV" && issue === 0 && pid % 4 === 0;
       const isBhbTurnover = eq === "BHB" && issue === 0 && pid % 5 === 1;
       const blocIdx = Math.min(BLOCS.length - 1, Math.floor(((pid - 1) / totPoss) * BLOCS.length));
+      const isInfStart = pid === infP1 || pid === infP2 || (infP3 != null && pid === infP3);
       possessions.push({
         saison,
         match_id: m.id,
@@ -342,6 +348,7 @@ function buildSeedData() {
         dma_adv: Number((0.46 + 0.07 * Math.cos(pid / 15 + m.j)).toFixed(3)),
         type_attaque_code: typeCode,
         issue,
+        INF_Start: isInfStart,
         tireur_numero: eq === "BHB" ? (isBhbTurnover ? 0 : [3, 4, 7, 10, 13][pid % 5]) : null,
         arret_gardien_numero: isSave ? gk.numero : null,
         arret_gardien_joueur_id: isSave ? gk.joueur_id : null,

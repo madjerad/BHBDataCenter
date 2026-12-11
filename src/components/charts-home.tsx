@@ -67,6 +67,7 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
     effTir: b.effTir ?? null,
     pertesCum: b.pertesCum ?? 0,
     effDef: b.effDef ?? null,
+    infCum: b.infCum ?? 0,
     bhbButs: b.bhbButs ?? 0,
     bhbTirs: b.bhbTirs ?? 0,
     advStops: b.advStops ?? 0,
@@ -194,23 +195,26 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
             </div>
           </Card>
           <Card
-            title="Efficacité défensive par bloc"
-            sub={`Possessions adverses sans but encaissé ÷ possessions adverses (cumul) · ${sub}`}
+            title="Efficacité défensive et infériorités par bloc"
+            sub={`Possessions adverses sans but encaissé ÷ possessions adverses et infériorités (cumul) · ${sub}`}
           >
             <div style={{ height: 300 }}>
               <ResponsiveContainer>
-                <BarChart data={data} margin={{ top: 12, right: 8, left: -8, bottom: 0 }}>
+                <ComposedChart data={data} margin={{ top: 12, right: 4, left: -8, bottom: 0 }}>
                   <CartesianGrid stroke={C.grid} vertical={false} />
                   <XAxis dataKey="bloc" {...axisProps} />
                   <YAxis
+                    yAxisId="eff"
                     {...axisProps}
                     domain={[30, 70]}
                     ticks={[30, 40, 50, 60, 70]}
                     allowDataOverflow
                     unit=" %"
                   />
+                  <YAxis yAxisId="inf" orientation="right" {...axisProps} allowDecimals={false} />
                   {avgEffDef != null && (
                     <ReferenceLine
+                      yAxisId="eff"
                       y={avgEffDef}
                       stroke={C.brandDark}
                       strokeDasharray="5 5"
@@ -221,13 +225,30 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
                   <Tooltip
                     {...tooltipStyle}
                     formatter={((v: any, name: any, item: any) => {
-                      const row = item?.payload;
-                      return [`${fmtNum(v, 1)} % (${row?.advStops ?? 0}/${row?.advPoss ?? 0})`, name];
+                      if (item?.dataKey === "effDef") {
+                        const row = item?.payload;
+                        return [`${fmtNum(v, 1)} % (${row?.advStops ?? 0}/${row?.advPoss ?? 0})`, name];
+                      }
+                      return [fmtNum(v, 0), name];
                     }) as any}
                     labelFormatter={(l) => `${l} min`}
                   />
-                  <Bar dataKey="effDef" name="Efficacité défensive" fill={C.brand} radius={[6, 6, 0, 0]} />
-                </BarChart>
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Bar yAxisId="eff" dataKey="effDef" name="Efficacité défensive (%)" fill={C.brand} legendType="circle" radius={[6, 6, 0, 0]} />
+                  <Line
+                    yAxisId="inf"
+                    type="monotone"
+                    dataKey="infCum"
+                    name="Infériorités (cumul)"
+                    stroke="#eab308"
+                    strokeOpacity={0}
+                    strokeWidth={0}
+                    legendType="diamond"
+                    dot={(p: any) => <DiamondDot key={`inf-dot-${p.index}`} cx={p.cx} cy={p.cy} />}
+                    activeDot={(p: any) => <DiamondDot key={`inf-adot-${p.index}`} cx={p.cx} cy={p.cy} active />}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           </Card>
