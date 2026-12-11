@@ -20,6 +20,7 @@ const ATTACK_TYPES = [
   { code: "SANS_OPPOSITION", label: TYPE_LABELS.SANS_OPPOSITION, color: C.teal },
   { code: "SEPT_METRES", label: TYPE_LABELS.SEPT_METRES, color: C.violet },
 ] as const;
+type AttackCode = (typeof ATTACK_TYPES)[number]["code"];
 
 function buildAttackTypeRows(blocs: BlocPoint[], pick: (b: BlocPoint) => AttackTypeCounts | undefined) {
   return blocs.map((b) => {
@@ -50,6 +51,8 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
   const [scope, setScope] = useState<Scope>("all");
   const [mode, setMode] = useState<"moy" | "cum">("moy");
   const [typeMode, setTypeMode] = useState<"poss" | "buts">("poss");
+  const [selectedType, setSelectedType] = useState<AttackCode | null>(null);
+  const visibleTypes = selectedType ? ATTACK_TYPES.filter((t) => t.code === selectedType) : ATTACK_TYPES;
   const hasEff = (["all", "dom", "ext"] as Scope[]).some((s) =>
     blocs[s].some((b) => b.effTir !== undefined || b.effDef !== undefined || b.pertesCum !== undefined)
   );
@@ -232,78 +235,112 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
       )}
       {hasAttackTypes && (
         <div className="grid g2" style={{ marginTop: 20 }}>
-          <Card
-            title="Types d'attaques BHB par bloc (%)"
-            sub={`Répartition des ${typeMode === "poss" ? "possessions offensives" : "buts marqués"} par type d'attaque (cumul) · ${sub}`}
-            right={typeControls}
-          >
-            <div style={{ height: 310 }}>
-              <ResponsiveContainer>
-                <BarChart data={bhbTypeData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-                  <CartesianGrid stroke={C.grid} vertical={false} />
-                  <XAxis dataKey="bloc" {...axisProps} />
-                  <YAxis {...axisProps} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} unit=" %" />
-                  <Tooltip
-                    {...tooltipStyle}
-                    formatter={((v: any, name: any, item: any) => {
-                      const row = item?.payload;
-                      const cnt = row?.counts?.[item?.dataKey] ?? 0;
-                      const tot = row?.total ?? 0;
-                      return [`${fmtNum(v, 1)} % (${cnt}/${tot})`, name];
-                    }) as any}
-                    labelFormatter={(l) => `${l} min`}
-                  />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                  {ATTACK_TYPES.map((t, i) => (
-                    <Bar
-                      key={t.code}
-                      dataKey={t.code}
-                      name={t.label}
-                      stackId="a"
-                      fill={t.color}
-                      radius={i === ATTACK_TYPES.length - 1 ? [6, 6, 0, 0] : 0}
+          {[
+            {
+              key: "bhb",
+              title: "Types d'attaques BHB par bloc (%)",
+              sub: `Répartition des ${typeMode === "poss" ? "possessions offensives" : "buts marqués"} par type d'attaque (cumul) · ${sub}`,
+              right: typeControls,
+              chartData: bhbTypeData,
+            },
+            {
+              key: "adv",
+              title: "Types d'attaques subis par bloc (%)",
+              sub: `Répartition des ${typeMode === "poss" ? "possessions adverses" : "buts encaissés"} par type d'attaque (cumul) · ${sub}`,
+              right: <Seg options={TYPE_MODE_OPTS} value={typeMode} onChange={setTypeMode} />,
+              chartData: advTypeData,
+            },
+          ].map((cfg) => (
+            <Card key={cfg.key} title={cfg.title} sub={cfg.sub} right={cfg.right}>
+              <div style={{ height: 275 }}>
+                <ResponsiveContainer>
+                  <BarChart data={cfg.chartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                    <CartesianGrid stroke={C.grid} vertical={false} />
+                    <XAxis dataKey="bloc" {...axisProps} />
+                    {selectedType ? (
+                      <YAxis
+                        {...axisProps}
+                        domain={[0, (max: number) => Math.min(100, Math.max(10, Math.ceil((max || 0) / 10) * 10))]}
+                        unit=" %"
+                      />
+                    ) : (
+                      <YAxis {...axisProps} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} unit=" %" />
+                    )}
+                    <Tooltip
+                      {...tooltipStyle}
+                      formatter={((v: any, name: any, item: any) => {
+                        const row = item?.payload;
+                        const cnt = row?.counts?.[item?.dataKey] ?? 0;
+                        const tot = row?.total ?? 0;
+                        return [`${fmtNum(v, 1)} % (${cnt}/${tot})`, name];
+                      }) as any}
+                      labelFormatter={(l) => `${l} min`}
                     />
-                  ))}
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
-          <Card
-            title="Types d'attaques subis par bloc (%)"
-            sub={`Répartition des ${typeMode === "poss" ? "possessions adverses" : "buts encaissés"} par type d'attaque (cumul) · ${sub}`}
-            right={<Seg options={TYPE_MODE_OPTS} value={typeMode} onChange={setTypeMode} />}
-          >
-            <div style={{ height: 310 }}>
-              <ResponsiveContainer>
-                <BarChart data={advTypeData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-                  <CartesianGrid stroke={C.grid} vertical={false} />
-                  <XAxis dataKey="bloc" {...axisProps} />
-                  <YAxis {...axisProps} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} unit=" %" />
-                  <Tooltip
-                    {...tooltipStyle}
-                    formatter={((v: any, name: any, item: any) => {
-                      const row = item?.payload;
-                      const cnt = row?.counts?.[item?.dataKey] ?? 0;
-                      const tot = row?.total ?? 0;
-                      return [`${fmtNum(v, 1)} % (${cnt}/${tot})`, name];
-                    }) as any}
-                    labelFormatter={(l) => `${l} min`}
-                  />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                  {ATTACK_TYPES.map((t, i) => (
-                    <Bar
+                    {visibleTypes.map((t, i) => (
+                      <Bar
+                        key={t.code}
+                        dataKey={t.code}
+                        name={t.label}
+                        stackId="a"
+                        fill={t.color}
+                        radius={i === visibleTypes.length - 1 ? [6, 6, 0, 0] : 0}
+                      />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="legend" style={{ justifyContent: "center", gap: 8 }}>
+                {ATTACK_TYPES.map((t) => {
+                  const isSelected = selectedType === t.code;
+                  const isDimmed = selectedType !== null && !isSelected;
+                  return (
+                    <button
                       key={t.code}
-                      dataKey={t.code}
-                      name={t.label}
-                      stackId="a"
-                      fill={t.color}
-                      radius={i === ATTACK_TYPES.length - 1 ? [6, 6, 0, 0] : 0}
-                    />
-                  ))}
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
+                      type="button"
+                      onClick={() => setSelectedType((cur) => (cur === t.code ? null : t.code))}
+                      title={isSelected ? "Cliquer pour afficher tous les types" : `Cliquer pour isoler : ${t.label}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "4px 10px",
+                        borderRadius: 8,
+                        border: `1px solid ${isSelected ? t.color : "#d9e2f1"}`,
+                        background: isSelected ? "#eef3fc" : "#fff",
+                        color: "#202c53",
+                        fontSize: 12.5,
+                        fontWeight: isSelected ? 700 : 500,
+                        opacity: isDimmed ? 0.45 : 1,
+                        cursor: "pointer",
+                        transition: "0.15s",
+                      }}
+                    >
+                      <i className="dot" style={{ background: t.color, marginRight: 0, borderRadius: "50%" }} />
+                      {t.label}
+                    </button>
+                  );
+                })}
+                {selectedType !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedType(null)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 8,
+                      border: "1px solid #d9e2f1",
+                      background: "#f4f7fc",
+                      color: "#4a5a78",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Tout afficher
+                  </button>
+                )}
+              </div>
+            </Card>
+          ))}
         </div>
       )}
     </>
