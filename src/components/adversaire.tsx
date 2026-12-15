@@ -1,6 +1,7 @@
 import type { BilanScope, Buteur, EffectifUtilise, FormMatch, Sanctionne } from "@/lib/analyse";
 import { fmtDateShort, fmtNum, fmtPct, fmtSigned } from "@/lib/format";
 import { Card, LieuBadge, ResultBadge } from "./ui";
+import TeamLogo from "./TeamLogo";
 
 const who = (numero: number | null, nom: string) => (
   <>
@@ -52,9 +53,12 @@ export function FormCard({ forme }: { forme: FormMatch[] }) {
         {forme.map((f) => (
           <div key={f.matchId} className="formrow">
             <div className="jn">J{f.journee}</div>
-            <div>
-              <div className="adv">{f.adversaire}</div>
-              <div className="dt">{fmtDateShort(f.dateIso)}</div>
+            <div className="match-cell">
+              <TeamLogo nom={f.nomFfhb ?? (f.adversaire ? f.adversaire.toUpperCase() : null)} size={32} />
+              <div>
+                <div className="adv">{f.adversaire}</div>
+                <div className="dt">{fmtDateShort(f.dateIso)}</div>
+              </div>
             </div>
             <div className="hide-s"><LieuBadge lieu={f.lieu} /></div>
             <div className="hide-s"><ResultBadge r={f.resultat} /></div>

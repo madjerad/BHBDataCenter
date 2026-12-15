@@ -29,7 +29,7 @@ export interface BilanScope {
   pour: number; contre: number; moyPour: number | null; moyContre: number | null; diff: number;
 }
 export interface FormMatch {
-  matchId: string; journee: number; dateIso: string; adversaire: string; lieu: Lieu;
+  matchId: string; journee: number; dateIso: string; adversaire: string; nomFfhb: string | null; lieu: Lieu;
   pour: number; contre: number; resultat: "V" | "N" | "D";
 }
 export interface Buteur {
@@ -87,10 +87,14 @@ export async function getAnalyseAdversaire(saison: string, cle: string): Promise
   const equipe: any = await db.collection("champ_equipes").findOne({ saison, cle });
   if (!equipe) return null;
 
-  let docs: any[] = await db
-    .collection("champ_matchs")
-    .find({ saison, $or: [{ equipe_dom_cle: cle }, { equipe_ext_cle: cle }] })
-    .toArray();
+  const [rawDocs, equipes] = await Promise.all([
+    db.collection("champ_matchs")
+      .find({ saison, $or: [{ equipe_dom_cle: cle }, { equipe_ext_cle: cle }] })
+      .toArray(),
+    db.collection("champ_equipes").find({ saison }).toArray(),
+  ]);
+  let docs: any[] = rawDocs;
+  const nomByCle = new Map(equipes.map((e: any) => [String(e.cle), String(e.nom)]));
   if (EXCLURE_MATCHS_CONTRE_BHB) docs = docs.filter((m) => m.equipe_dom_cle !== BHB_CLE && m.equipe_ext_cle !== BHB_CLE);
   docs.sort((a, b) => String(a.date_iso).localeCompare(String(b.date_iso)) || a.journee_num - b.journee_num);
 
@@ -98,10 +102,13 @@ export async function getAnalyseAdversaire(saison: string, cle: string): Promise
   const rows = docs.map((m) => {
     const dom = m.equipe_dom_cle === cle;
     const pour = num(dom ? m.score_dom : m.score_ext), contre = num(dom ? m.score_ext : m.score_dom);
+    const adversaire = String(dom ? m.equipe_ext : m.equipe_dom);
+    const advCle = String(dom ? m.equipe_ext_cle : m.equipe_dom_cle ?? "");
+    const nomFfhb = nomByCle.get(advCle) ?? (adversaire ? adversaire.toUpperCase() : null);
     return {
       id: String(m._id), journee: m.journee_num as number, dateIso: String(m.date_iso ?? ""),
       lieu: (dom ? "Domicile" : "Extérieur") as Lieu,
-      adversaire: String(dom ? m.equipe_ext : m.equipe_dom), pour, contre,
+      adversaire, nomFfhb, pour, contre,
       resultat: (pour > contre ? "V" : pour < contre ? "D" : "N") as "V" | "N" | "D",
     };
   });
@@ -123,7 +130,7 @@ export async function getAnalyseAdversaire(saison: string, cle: string): Promise
 
   /* dynamique : 3 derniers matchs, du plus récent au plus ancien */
   const forme: FormMatch[] = rows.slice(-3).reverse().map((x) => ({
-    matchId: x.id, journee: x.journee, dateIso: x.dateIso, adversaire: x.adversaire, lieu: x.lieu,
+    matchId: x.id, journee: x.journee, dateIso: x.dateIso, adversaire: x.adversaire, nomFfhb: x.nomFfhb, lieu: x.lieu,
     pour: x.pour, contre: x.contre, resultat: x.resultat,
   }));
 
