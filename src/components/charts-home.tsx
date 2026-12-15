@@ -84,6 +84,8 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
   const advTypeData = buildAttackTypeRows(blocs[scope], (b) => (typeMode === "poss" ? b.advPossByType : b.advButsByType));
 
   const d = mode === "moy" ? 1 : 0;
+  const tickDec = (v: number) =>
+    Number.isInteger(v) ? 0 : Math.abs(v * 10 - Math.round(v * 10)) < 1e-6 ? 1 : 2;
   const controls = (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       <Seg options={SCOPE_OPTS} value={scope} onChange={setScope} />
@@ -107,7 +109,11 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
               <BarChart data={data} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
                 <CartesianGrid stroke={C.grid} vertical={false} />
                 <XAxis dataKey="bloc" {...axisProps} />
-                <YAxis {...axisProps} tickFormatter={(v) => fmtSigned(v, 0)} />
+                <YAxis
+                  {...axisProps}
+                  allowDecimals={mode === "moy"}
+                  tickFormatter={(v) => fmtSigned(v, mode === "moy" ? tickDec(Number(v)) : 0)}
+                />
                 <ReferenceLine y={0} stroke="#9aa8bd" />
                 <Tooltip {...tooltipStyle} formatter={((v: any) => [fmtSigned(v, d), "Écart"]) as any} labelFormatter={(l) => `${l} min`} />
                 <Bar dataKey="ecart" radius={[6, 6, 0, 0]}>
@@ -123,7 +129,11 @@ export function BlocsCharts({ blocs, nb }: { blocs: Record<Scope, BlocPoint[]>; 
               <BarChart data={data} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>
                 <CartesianGrid stroke={C.grid} vertical={false} />
                 <XAxis dataKey="bloc" {...axisProps} />
-                <YAxis {...axisProps} />
+                <YAxis
+                  {...axisProps}
+                  allowDecimals={mode === "moy"}
+                  tickFormatter={(v) => fmtNum(v, mode === "moy" ? tickDec(Number(v)) : 0)}
+                />
                 <Tooltip {...tooltipStyle} formatter={((v: any, n: any) => [fmtNum(v, d), n]) as any} labelFormatter={(l) => `${l} min`} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="pour" name="Marqués" fill={C.brand} radius={[6, 6, 0, 0]} />
