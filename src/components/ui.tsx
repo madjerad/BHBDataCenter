@@ -48,6 +48,7 @@ export function KpiTable({ rows, nb }: { rows: KpiRow[]; nb: { all: number; dom:
             <th><span className="long">Moyenne </span>générale<br /><span className="muted">{nb.all} match{nb.all > 1 ? "s" : ""}</span></th>
             <th><span className="long">Moyenne </span>domicile<br /><span className="muted">{nb.dom} match{nb.dom > 1 ? "s" : ""}</span></th>
             <th><span className="long">Moyenne </span>extérieur<br /><span className="muted">{nb.ext} match{nb.ext > 1 ? "s" : ""}</span></th>
+            <th><span className="long">Moyenne </span>Saison 25-26<br /><span className="muted">référence</span></th>
           </tr>
         </thead>
         <tbody>
@@ -57,6 +58,7 @@ export function KpiTable({ rows, nb }: { rows: KpiRow[]; nb: { all: number; dom:
               <td className="col-all">{f(r, r.all)}</td>
               <td>{f(r, r.dom)}</td>
               <td>{f(r, r.ext)}</td>
+              <td className="muted">{r.ref2526 == null ? "N/A" : f(r, r.ref2526)}</td>
             </tr>
           ))}
         </tbody>

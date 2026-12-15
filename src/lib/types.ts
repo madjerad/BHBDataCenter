@@ -23,6 +23,7 @@ export interface KpiRow {
   all: number | null;
   dom: number | null;
   ext: number | null;
+  ref2526: number | null;
 }
 export interface AttackTypeCounts {
   JEU_RAPIDE: number;

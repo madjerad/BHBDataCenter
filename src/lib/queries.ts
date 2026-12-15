@@ -99,21 +99,45 @@ function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
 }
 
 /* ------------------------------------------------------------------ accueil */
+const nRef = (v: unknown): number | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const trimmed = v.trim();
+    if (!trimmed || /^n\/?a$/i.test(trimmed)) return null;
+    const parsed = Number(trimmed.replace(",", ".").replace("%", "").trim());
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+};
 const ind = (s: any, code: string) => n(s?.indicateurs?.[code]?.total);
-const KPI_DEFS: { key: string; label: string; hint: string; format: "num" | "pct"; get: (s: any) => number | null }[] = [
-  { key: "buts_pour", label: "Buts Pour", hint: "Buts marqués par match", format: "num", get: (s) => ind(s, "buts_marques") },
-  { key: "buts_contre", label: "Buts Contre", hint: "Buts encaissés par match", format: "num", get: (s) => ind(s, "buts_contre") },
-  { key: "nb_poss", label: "Nb Possessions", hint: "Possessions totales du match (BHB + adversaire)", format: "num", get: (s) => ind(s, "nb_possessions") },
-  { key: "rythme", label: "Rythme", hint: "Possessions par minute", format: "num", get: (s) => ind(s, "rythme_possessions_par_min") },
-  { key: "ratio_but_poss", label: "Ratio But / Possession", hint: "Buts marqués ÷ possessions BHB", format: "pct", get: (s) => ind(s, "ratio_buts_possession_pct") },
-  { key: "eff_def", label: "Eff Défensive", hint: "Possessions adverses sans but encaissé ÷ possessions adverses", format: "pct", get: (s) => ind(s, "efficacite_defensive_pct") },
-  { key: "eff_tir", label: "Eff Tir", hint: "Buts ÷ tirs (7 m inclus)", format: "pct", get: (s) => ind(s, "efficacite_tir_pct") },
-  { key: "dechet", label: "Déchet technique", hint: "Pertes de balle BHB (possessions Tireur = 0) par match", format: "num", get: (s) => ind(s, "dechet_technique") },
-  { key: "ratio_perte", label: "Ratio Perte de Balle / Possession", hint: "Pertes de balle ÷ possessions BHB", format: "pct", get: (s) => ind(s, "ratio_perte_possession_pct") },
-  { key: "nb_65", label: "Nb 6 Vs 5", hint: "Possessions jouées en supériorité numérique (7 contre 6)", format: "num", get: (s) => ind(s, "possessions_6v5") },
-  { key: "buts_65", label: "But sur 6 Vs 5", hint: "Buts marqués en supériorité numérique", format: "num", get: (s) => ind(s, "buts_6v5") },
-  { key: "eff_65", label: "Efficacité 6 vs 5", hint: "Buts ÷ possessions en supériorité (matchs sans supériorité exclus de la moyenne)", format: "pct", get: (s) => ind(s, "efficacite_6v5_pct") },
-  { key: "discipline", label: "Discipline", hint: "Exclusions de 2 minutes subies par match", format: "num", get: (s) => n(s?.totaux?.effectif?.exclusions_2min) ?? ind(s, "nb_inf") },
+const indRef = (s: any, code: string) => nRef(s?.indicateurs?.[code]?.moy_saison_ref);
+const isRefSeason2526 = (v: unknown): boolean => {
+  if (typeof v !== "string") return false;
+  const digits = v.replace(/[^0-9]/g, "");
+  return digits === "2526" || digits === "20252026";
+};
+
+const KPI_DEFS: {
+  key: string;
+  label: string;
+  hint: string;
+  format: "num" | "pct";
+  get: (s: any) => number | null;
+  getRef: (s: any) => number | null;
+}[] = [
+  { key: "buts_pour", label: "Buts Pour", hint: "Buts marqués par match", format: "num", get: (s) => ind(s, "buts_marques"), getRef: (s) => indRef(s, "buts_marques") },
+  { key: "buts_contre", label: "Buts Contre", hint: "Buts encaissés par match", format: "num", get: (s) => ind(s, "buts_contre"), getRef: (s) => indRef(s, "buts_contre") },
+  { key: "nb_poss", label: "Nb Possessions", hint: "Possessions totales du match (BHB + adversaire)", format: "num", get: (s) => ind(s, "nb_possessions"), getRef: (s) => indRef(s, "nb_possessions") },
+  { key: "rythme", label: "Rythme", hint: "Possessions par minute", format: "num", get: (s) => ind(s, "rythme_possessions_par_min"), getRef: (s) => indRef(s, "rythme_possessions_par_min") },
+  { key: "ratio_but_poss", label: "Ratio But / Possession", hint: "Buts marqués ÷ possessions BHB", format: "pct", get: (s) => ind(s, "ratio_buts_possession_pct"), getRef: (s) => indRef(s, "ratio_buts_possession_pct") },
+  { key: "eff_def", label: "Eff Défensive", hint: "Possessions adverses sans but encaissé ÷ possessions adverses", format: "pct", get: (s) => ind(s, "efficacite_defensive_pct"), getRef: (s) => indRef(s, "efficacite_defensive_pct") },
+  { key: "eff_tir", label: "Eff Tir", hint: "Buts ÷ tirs (7 m inclus)", format: "pct", get: (s) => ind(s, "efficacite_tir_pct"), getRef: (s) => indRef(s, "efficacite_tir_pct") },
+  { key: "dechet", label: "Déchet technique", hint: "Pertes de balle BHB (possessions Tireur = 0) par match", format: "num", get: (s) => ind(s, "dechet_technique"), getRef: (s) => indRef(s, "dechet_technique") },
+  { key: "ratio_perte", label: "Ratio Perte de Balle / Possession", hint: "Pertes de balle ÷ possessions BHB", format: "pct", get: (s) => ind(s, "ratio_perte_possession_pct"), getRef: (s) => indRef(s, "ratio_perte_possession_pct") },
+  { key: "nb_65", label: "Nb 6 Vs 5", hint: "Possessions jouées en supériorité numérique (7 contre 6)", format: "num", get: (s) => ind(s, "possessions_6v5"), getRef: (s) => indRef(s, "possessions_6v5") },
+  { key: "buts_65", label: "But sur 6 Vs 5", hint: "Buts marqués en supériorité numérique", format: "num", get: (s) => ind(s, "buts_6v5"), getRef: (s) => indRef(s, "buts_6v5") },
+  { key: "eff_65", label: "Efficacité 6 vs 5", hint: "Buts ÷ possessions en supériorité (matchs sans supériorité exclus de la moyenne)", format: "pct", get: (s) => ind(s, "efficacite_6v5_pct"), getRef: (s) => indRef(s, "efficacite_6v5_pct") },
+  { key: "discipline", label: "Discipline", hint: "Exclusions de 2 minutes subies par match", format: "num", get: (s) => n(s?.totaux?.effectif?.exclusions_2min) ?? ind(s, "nb_inf"), getRef: (s) => indRef(s, "discipline") ?? indRef(s, "exclusions_2min") ?? indRef(s, "nb_inf") },
 ];
 
 const BLOC_LABELS = ["0-8", "8-15", "15-23", "23-30", "30-37", "37-45", "45-53", "53-60"] as const;
@@ -209,9 +233,21 @@ export async function getHomeData(saison: string): Promise<HomeData> {
     SCOPES.map((s) => [s, ids.filter((id) => inScope(s, lieu.get(id)!)).length])
   ) as Record<Scope, number>;
 
+  const synthByMatchId = new Map(synth.map((s) => [String(s.match_id ?? s._id), s]));
+  let ref2526Doc =
+    matchs
+      .map((m) => synthByMatchId.get(String(m._id)))
+      .find((s) => s && isRefSeason2526(s.reference_saison)) ?? null;
+  if (!ref2526Doc) {
+    ref2526Doc = await db
+      .collection("synthese_match")
+      .findOne({ reference_saison: { $in: ["25-26", "2526", "2025-2026"] } });
+  }
+
   const kpis: KpiRow[] = KPI_DEFS.map((k) => {
     const r: any = { key: k.key, label: k.label, hint: k.hint, format: k.format };
     for (const s of SCOPES) r[s] = mean(synth.filter((d) => inScope(s, lieu.get(d.match_id) ?? "")).map(k.get));
+    r.ref2526 = ref2526Doc ? k.getRef(ref2526Doc) : null;
     return r as KpiRow;
   });
 
