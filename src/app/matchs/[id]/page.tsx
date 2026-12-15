@@ -166,7 +166,6 @@ export default async function MatchPage({
               </tbody>
             </table>
           </div>
-          <p className="note">Pour les gardiens, « Arrêts » indique arrêts/possessions adverses selon la feuille de match.</p>
         </Card>
       </div>
     </>
